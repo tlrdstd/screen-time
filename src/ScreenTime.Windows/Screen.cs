@@ -64,7 +64,7 @@ internal static class Screen
         Task? write = null;
         var readyReported = false;
         var failed = false;
-        using var timer = new System.Windows.Forms.Timer { Interval = 1000 };
+        using var timer = new System.Windows.Forms.Timer { Interval = 250 };
 
         void Send(HelperMessage message)
         {
