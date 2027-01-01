@@ -60,6 +60,7 @@ internal static class Screen
         var views = new List<LockWindow>();
         var read = reader.ReadLineAsync(stopping.Token).AsTask();
         ScreenStatus? status = null;
+        int? sendingMinutes = null;
         Task? write = null;
         var readyReported = false;
         var failed = false;
@@ -89,8 +90,11 @@ internal static class Screen
                         app.Shutdown();
                         return;
                     }
-                    status = JsonSerializer.Deserialize<ScreenStatus>(line, Messages.Json) ??
+                    var nextStatus = JsonSerializer.Deserialize<ScreenStatus>(line, Messages.Json) ??
                         throw new InvalidDataException("Missing lock screen status.");
+                    if (nextStatus.RequestAcknowledgements != status?.RequestAcknowledgements)
+                        sendingMinutes = null;
+                    status = nextStatus;
                     read = reader.ReadLineAsync(stopping.Token).AsTask();
                 }
                 if (status is null)
@@ -99,8 +103,15 @@ internal static class Screen
                 {
                     foreach (var monitor in Forms.Screen.AllScreens)
                     {
-                        var view = new LockWindow(minutes => Send(new(Minutes: minutes)));
+                        var view = new LockWindow(minutes =>
+                        {
+                            if (sendingMinutes is not null || write is not null || status?.CanRequest != true)
+                                return;
+                            sendingMinutes = minutes;
+                            Send(new(Minutes: minutes));
+                        });
                         views.Add(view);
+                        view.Update(status, write is null, sendingMinutes);
                         view.Show();
                         var bounds = monitor.Bounds;
                         if (!SetWindowPos(new WindowInteropHelper(view).Handle, new IntPtr(-1),
@@ -111,7 +122,7 @@ internal static class Screen
                         throw new InvalidOperationException("No displays are available for the lock screen.");
                 }
                 foreach (var view in views)
-                    view.Update(status, write is null);
+                    view.Update(status, write is null, sendingMinutes);
 
                 if (!Sessions.IsUnlockedConsole(session))
                 {
@@ -172,9 +183,9 @@ internal static class Screen
 
     private sealed class LockWindow : System.Windows.Window
     {
-        private readonly TextBlock title = new() { FontSize = 48, TextAlignment = TextAlignment.Center };
-        private readonly TextBlock schedule = new() { FontSize = 22, TextAlignment = TextAlignment.Center };
-        private readonly TextBlock request = new() { FontSize = 18, TextAlignment = TextAlignment.Center };
+        private readonly TextBlock reason = Label(22);
+        private readonly TextBlock schedule = Label(20);
+        private readonly TextBlock request = Label(18);
         private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal,
             HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
         private bool closing;
@@ -189,7 +200,11 @@ internal static class Screen
             Foreground = Brushes.White;
             var center = new StackPanel { VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
-            center.Children.Add(title);
+            var heading = Label(48);
+            heading.Text = "Time's up";
+            heading.FontWeight = FontWeights.Bold;
+            center.Children.Add(heading);
+            center.Children.Add(reason);
             center.Children.Add(schedule);
             center.Children.Add(new TextBlock { Text = "Request more time", FontSize = 22,
                 TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 26, 0, 0) });
@@ -211,13 +226,18 @@ internal static class Screen
             Closing += (_, e) => e.Cancel = !closing;
         }
 
-        internal void Update(ScreenStatus status, bool writable)
+        private static TextBlock Label(double size) => new()
         {
-            title.Text = $"{status.Child}, time's up";
+            FontSize = size, Foreground = Brushes.White, TextAlignment = TextAlignment.Center
+        };
+
+        internal void Update(ScreenStatus status, bool writable, int? sendingMinutes)
+        {
+            reason.Text = status.Reason.Length > 0 ? $"{status.Child}: {status.Reason}" : status.Child;
             schedule.Text = status.NextUnlock is { } next ? $"Next scheduled unlock: {next:g}" :
-                "No automatic unlock is scheduled.";
-            request.Text = status.RequestStatus;
-            buttons.IsEnabled = writable && status.CanRequest;
+                status.Reason.Length > 0 ? "No automatic unlock is scheduled." : "";
+            request.Text = sendingMinutes is { } minutes ? $"Sending request for {minutes} minutes..." : status.RequestStatus;
+            buttons.IsEnabled = writable && sendingMinutes is null && status.CanRequest;
         }
     }
 }

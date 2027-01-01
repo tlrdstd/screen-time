@@ -18,7 +18,7 @@ Extra time is an active-use allowance: it clears a manual lock, can be used
 outside the schedule, and expires at midnight. **Lock now** clears any unused
 extra time and lasts until the next configured schedule block starts or a new
 grant arrives. The daily limit still applies at the next opening. Phone requests
-expire after two minutes and cannot be sent while Home Assistant is unreachable.
+expire after 60 minutes and cannot be sent while Home Assistant is unreachable.
 
 ## Build
 
@@ -59,7 +59,10 @@ framework-dependent; it does not bundle a runtime.
    one automation from it per computer. Set the request and decision topics
    `screen-time/<deviceId>/request` and `screen-time/<deviceId>/decision` and
    select the parent's phone by entering its Home Assistant Companion
-   notification action, such as `notify.mobile_app_parent_phone`.
+   notification action, such as `notify.mobile_app_parent_phone`. Set the dashboard
+   path to the child's view, for example `/screen-time/child-pc`. Tapping the
+   notification opens that view; expand the notification to see **Approve**
+   and **Deny**.
 5. After Windows connects, find the five discovered entities on its MQTT device
    page. Paste [dashboard.yaml](home-assistant/dashboard.yaml) into a manual card
    and substitute the actual entity identifiers. Leave the usage sensor and
@@ -113,7 +116,9 @@ visible to Windows.
 2. Use `Ctrl+Alt+Delete`. Confirm the Windows secure screen is usable. Select
    Task Manager and verify the helper returns to "time's up" when Windows
    exposes the normal child desktop again.
-3. Request 15, 30, or 60 minutes. Deny one request and confirm the child stays
+3. Request 15, 30, or 60 minutes. Confirm the screen shows the requested
+   duration and disables the buttons while waiting. Expand the phone
+   notification and deny one request; confirm the child stays
    locked. Approve a new request and confirm the normal desktop and prior audio
    mute state return promptly (target: about one second after Windows receives
    the decision).

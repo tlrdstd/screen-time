@@ -80,6 +80,8 @@ internal sealed class ScreenService : ServiceBase
         Helper? helper = null;
         TimeRequest? pending = null;
         var requestStatus = "";
+        var requestAcknowledgements = 0;
+        var showApprovalUntil = 0d;
         UsageSample previous = default;
         var launchAfter = 0d;
         DateTime? lastLock = saved.Usage.ManualLock;
@@ -138,6 +140,7 @@ internal sealed class ScreenService : ServiceBase
                             case "lock" when message.Payload == "LOCK" && policy.Rules is not null:
                                 policy.Lock(wall);
                                 pending = null;
+                                showApprovalUntil = 0;
                                 requestStatus = "";
                                 break;
                             case "grant" when int.TryParse(message.Payload, NumberStyles.None,
@@ -155,6 +158,7 @@ internal sealed class ScreenService : ServiceBase
                                 {
                                     policy.Grant(pending!.Minutes);
                                     Save();
+                                    showApprovalUntil = awake + 0.75;
                                 }
                                 requestStatus = answer.Approved ? "Approved." : "Denied.";
                                 pending = null;
@@ -173,6 +177,8 @@ internal sealed class ScreenService : ServiceBase
                 }
 
                 var shouldLock = policy.ShouldLock(wall);
+                var showingApproval = !shouldLock && awake < showApprovalUntil &&
+                    helper is { Ready: true, Releasing: false } && session == helper.Session;
                 var wantHelper = session is not null && shouldLock;
                 if (helper is not null)
                 {
@@ -181,7 +187,7 @@ internal sealed class ScreenService : ServiceBase
                         Program.Log("The lock screen stopped unexpectedly; retrying.");
                         launchAfter = awake + 5;
                     }
-                    if (!wantHelper || session != helper.Session || helper.Failed)
+                    if ((!wantHelper && !showingApproval) || session != helper.Session || helper.Failed)
                         helper.Release();
                     if (helper.Exited)
                     {
@@ -204,24 +210,31 @@ internal sealed class ScreenService : ServiceBase
                 }
                 if (helper is { Releasing: false })
                 {
-                    if (helper.TakeRequest() is { } requested && pending is null)
+                    if (helper.TakeRequest() is { } requested)
                     {
-                        var request = new TimeRequest(Guid.NewGuid(), config.Child, requested, now.AddMinutes(2));
-                        if (await broker.Request(request, token))
+                        requestAcknowledgements++;
+                        if (shouldLock && pending is null)
                         {
-                            pending = request;
-                            requestStatus = "Waiting for approval...";
+                            var request = TimeRequest.Create(config.Child, requested, DateTimeOffset.UtcNow);
+                            if (await broker.Request(request, token))
+                            {
+                                pending = request;
+                                requestStatus = $"Request sent for {requested} minutes \u2014 waiting for a parent.";
+                            }
+                            else
+                                requestStatus = "Home Assistant is unavailable.";
                         }
-                        else
-                            requestStatus = "Home Assistant is unavailable.";
                     }
-                    helper.SetStatus(new(config.Child, policy.NextUnlock(wall),
-                        !broker.Available && pending is null ? "Home Assistant is unavailable." : requestStatus,
-                        pending is null && broker.Available));
+                    var reason = showingApproval ? "" :
+                        policy.Usage.ManualLock is not null ? "Locked by a parent." :
+                        policy.Rules?.Allows(wall) == true ? "Daily limit reached." : "Outside allowed hours.";
+                    helper.SetStatus(new(config.Child, reason, shouldLock ? policy.NextUnlock(wall) : null,
+                        !broker.Available && requestStatus.Length == 0 ? "Home Assistant is unavailable." : requestStatus,
+                        shouldLock && pending is null && broker.Available, requestAcknowledgements));
                 }
                 if (!shouldLock && pending is not null)
                     pending = null;
-                if (!shouldLock)
+                if (!shouldLock && !showingApproval)
                     requestStatus = "";
                 previous = shouldLock || helper is not null ? sample with { Session = null } : sample;
                 broker.SetState(policy.Usage.Used, policy.Remaining, helper is { Ready: true } && session == helper.Session);

@@ -2,9 +2,14 @@ using System.Text.Json;
 
 namespace ScreenTime;
 
-public sealed record TimeRequest(Guid Id, string Child, int Minutes, DateTimeOffset Expires);
+public sealed record TimeRequest(Guid Id, string Child, int Minutes, DateTimeOffset Expires)
+{
+    public static TimeRequest Create(string child, int minutes, DateTimeOffset now) =>
+        new(Guid.NewGuid(), child, minutes, now.AddHours(1));
+}
 public sealed record Decision(Guid Id, bool Approved);
-public sealed record ScreenStatus(string Child, DateTime? NextUnlock, string RequestStatus, bool CanRequest);
+public sealed record ScreenStatus(string Child, string Reason, DateTime? NextUnlock,
+    string RequestStatus, bool CanRequest, int RequestAcknowledgements);
 public sealed record HelperMessage(bool Ready = false, int Minutes = 0);
 
 public static class Messages
