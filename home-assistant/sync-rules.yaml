@@ -23,6 +23,14 @@ actions:
       qos: 1
       retain: true
       payload: >-
+        {%- set ns = namespace(week={}) -%}
+        {%- for day, blocks in schedules['schedule.child_pc'].items() -%}
+          {%- set b = namespace(items=[]) -%}
+          {%- for block in blocks -%}
+            {%- set b.items = b.items + [{'from': block['from'] | string, 'to': block['to'] | string}] -%}
+          {%- endfor -%}
+          {%- set ns.week = dict(ns.week, **{day: b.items}) -%}
+        {%- endfor -%}
         {{ {'dailyMinutes': states('input_number.child_pc_daily_minutes') | int(-1),
-            'week': schedules['schedule.child_pc']} | to_json }}
+            'week': ns.week} | to_json }}
 mode: single
