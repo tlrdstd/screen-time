@@ -98,8 +98,8 @@ internal sealed class Updater(Broker broker) : IDisposable
         // Run the installed updater from outside the app folder so it can replace that folder.
         var script = Path.Combine(Folder, "update.ps1");
         File.Copy(Path.Combine(AppContext.BaseDirectory, "update.ps1"), script, true);
-        var start = new ProcessStartInfo(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PowerShell", "7", "pwsh.exe"))
+        var start = new ProcessStartInfo(
+            Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
         { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Folder };
         foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
             script, "-Source", Path.Combine(staging, "win-x64"), "-Version", release.Version })

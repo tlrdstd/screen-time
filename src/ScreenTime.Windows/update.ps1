@@ -1,4 +1,3 @@
-#Requires -Version 7
 param(
     [Parameter(Mandatory)][string]$Source,
     [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version
@@ -35,7 +34,7 @@ try {
     do {
         Start-Sleep -Seconds 2
         $started = (Get-Service -Name $name).Status -eq 'Running' -and
-            (Get-Content -LiteralPath $marker -Raw -ErrorAction SilentlyContinue)?.Trim() -eq $Version
+            "$(Get-Content -LiteralPath $marker -Raw -ErrorAction SilentlyContinue)".Trim() -eq $Version
     } until ($started -or (Get-Date) -gt $deadline)
     if (-not $started) { throw "Version $Version did not start within 60 seconds." }
     [System.Diagnostics.EventLog]::WriteEntry($name, "Updated Screen Time to $Version.", 'Information')
