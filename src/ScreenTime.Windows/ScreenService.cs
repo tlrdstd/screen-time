@@ -114,10 +114,9 @@ internal sealed class ScreenService : ServiceBase
                 var now = DateTimeOffset.UtcNow;
                 var awake = Sessions.AwakeSeconds();
                 var session = Sessions.EligibleConsole(child);
-                policy.Advance(wall);
                 var sample = new UsageSample(wall, awake, epoch, session);
-                if (epoch == Volatile.Read(ref transition))
-                    policy.Count(previous.Wall, sample.Since(previous));
+                policy.RecordUsage(previous,
+                    epoch == Volatile.Read(ref transition) ? sample : sample with { Session = null });
 
                 if (pending is not null && now >= pending.Expires)
                 {

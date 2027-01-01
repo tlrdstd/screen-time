@@ -56,7 +56,7 @@ public sealed record Rules(int DailyMinutes, Dictionary<DayOfWeek, Window[]> Wee
     public bool Allows(DateTime local) => Week[local.DayOfWeek]
         .Any(w => local.TimeOfDay >= w.From && local.TimeOfDay < w.To);
 
-    public DateTime? NextOpening(DateTime after)
+    public DateTime? NextOpening(DateTime after, TimeZoneInfo timeZone)
     {
         for (var offset = 0; offset <= 7; offset++)
         {
@@ -64,12 +64,31 @@ public sealed record Rules(int DailyMinutes, Dictionary<DayOfWeek, Window[]> Wee
             foreach (var window in Week[date.DayOfWeek])
             {
                 var start = date + window.From;
+                if (IsSkipped(start, timeZone))
+                {
+                    var end = (date + window.To).AddTicks(-1);
+                    if (IsSkipped(end, timeZone))
+                        continue;
+                    // Find the first reachable instant inside a window that starts in a clock gap.
+                    while (end.Ticks - start.Ticks > 1)
+                    {
+                        var middle = start.AddTicks((end.Ticks - start.Ticks) / 2);
+                        if (IsSkipped(middle, timeZone))
+                            start = middle;
+                        else
+                            end = middle;
+                    }
+                    start = end;
+                }
                 if (start > after)
                     return start;
             }
         }
         return null;
     }
+
+    private static bool IsSkipped(DateTime wall, TimeZoneInfo timeZone) =>
+        timeZone.IsInvalidTime(DateTime.SpecifyKind(wall, DateTimeKind.Unspecified));
 }
 
 public sealed record DayUsage(DateOnly Date, double Used = 0, double Regular = 0,
@@ -94,13 +113,18 @@ public readonly record struct UsageSample(DateTime Wall, double AwakeSeconds, in
     public double Since(UsageSample previous)
     {
         var seconds = AwakeSeconds - previous.AwakeSeconds;
-        return Session is not null && Session == previous.Session && Transition == previous.Transition &&
-            Wall.Date == previous.Wall.Date && seconds is > 0 and <= 2 ? seconds : 0;
+        if (Session is null || Session != previous.Session || Transition != previous.Transition ||
+            seconds is <= 0 or > 2)
+            return 0;
+        if (Wall.Date == previous.Wall.Date)
+            return seconds;
+        return Wall.Date == previous.Wall.Date.AddDays(1) ? Math.Min(seconds, Wall.TimeOfDay.TotalSeconds) : 0;
     }
 }
 
-public sealed class Policy(Rules? rules, DayUsage usage)
+public sealed class Policy(Rules? rules, DayUsage usage, TimeZoneInfo? timeZone = null)
 {
+    private readonly TimeZoneInfo scheduleZone = timeZone ?? TimeZoneInfo.Local;
     public Rules? Rules { get; set; } = rules;
     public DayUsage Usage { get; private set; } = usage;
 
@@ -110,7 +134,7 @@ public sealed class Policy(Rules? rules, DayUsage usage)
         if (Usage.Date != date)
             Usage = new(date, ManualLock: Usage.ManualLock);
 
-        if (Usage.ManualLock is { } locked && Rules?.NextOpening(locked) is { } opening &&
+        if (Usage.ManualLock is { } locked && Rules?.NextOpening(locked, scheduleZone) is { } opening &&
             local >= opening)
             Usage = Usage with { ManualLock = null };
     }
@@ -121,6 +145,13 @@ public sealed class Policy(Rules? rules, DayUsage usage)
     public bool ShouldLock(DateTime local) => Rules is not null &&
         (Usage.ManualLock is not null || (Usage.Extra <= 0 &&
             (!Rules.Allows(local) || Usage.Regular >= Rules.DailyMinutes * 60)));
+
+    public void RecordUsage(UsageSample previous, UsageSample current)
+    {
+        Advance(current.Wall);
+        var start = previous.Wall.Date == current.Wall.Date ? previous.Wall : current.Wall.Date;
+        Count(start, current.Since(previous));
+    }
 
     public void Count(DateTime local, double seconds)
     {
@@ -145,12 +176,12 @@ public sealed class Policy(Rules? rules, DayUsage usage)
     {
         if (Rules is not { DailyMinutes: > 0 } rules)
             return null;
-        var candidate = Usage.ManualLock is { } locked ? rules.NextOpening(locked) : null;
+        var candidate = Usage.ManualLock is { } locked ? rules.NextOpening(locked, scheduleZone) : null;
         if (Usage.ManualLock is not null && candidate is null)
             return null;
         var earliest = Usage.Regular >= rules.DailyMinutes * 60 ? local.Date.AddDays(1) : local;
         if (candidate > earliest)
             earliest = candidate.Value;
-        return rules.Allows(earliest) ? earliest : rules.NextOpening(earliest);
+        return rules.Allows(earliest) ? earliest : rules.NextOpening(earliest, scheduleZone);
     }
 }
