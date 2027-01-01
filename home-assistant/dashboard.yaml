@@ -1,0 +1,30 @@
+# Example manual dashboard card. Replace entity IDs with the IDs in your installation.
+type: vertical-stack
+cards:
+  - type: entities
+    title: Child PC screen time
+    entities:
+      - schedule.child_pc
+      - input_number.child_pc_daily_minutes
+      - sensor.example_child_screen_time_time_used_today
+      - sensor.example_child_screen_time_time_remaining
+      - binary_sensor.example_child_screen_time_screen_locked
+      - button.example_child_screen_time_lock_now
+      - number.example_child_screen_time_grant_extra_time
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: sensor.screen_time_child_pc_pending_request
+        state_not: ["None", "unknown", "unavailable"]
+    card:
+      type: entities
+      entities:
+        - sensor.screen_time_child_pc_pending_request
+        - button.screen_time_child_pc_approve_request
+        - button.screen_time_child_pc_deny_request
+  - type: history-graph
+    title: Usage history
+    hours_to_show: 48
+    entities:
+      - sensor.example_child_screen_time_time_used_today
+      - binary_sensor.example_child_screen_time_screen_locked

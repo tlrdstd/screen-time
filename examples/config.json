@@ -1,0 +1,10 @@
+{
+  "deviceId": "child-pc",
+  "child": "Example Child",
+  "account": "CHILD-PC\\child",
+  "broker": "broker.example.com",
+  "port": 8883,
+  "tls": true,
+  "username": "screen-time-child-pc",
+  "password": "replace-locally"
+}

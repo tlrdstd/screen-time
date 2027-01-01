@@ -1,0 +1,97 @@
+blueprint:
+  name: Screen time - approve or deny time
+  description: Send an actionable phone notification for one Screen Time computer.
+  domain: automation
+  input:
+    request_topic:
+      name: Request topic
+      description: For example, screen-time/child-pc/request
+      selector:
+        text:
+    decision_topic:
+      name: Decision topic
+      description: For example, screen-time/child-pc/decision
+      selector:
+        text:
+    notify_action:
+      name: Mobile application notification action
+      description: For example, notify.mobile_app_parent_phone
+      selector:
+        text:
+    pending_sensor:
+      name: Pending request sensor
+      selector:
+        entity:
+          domain: sensor
+    dashboard_path:
+      name: Screen time dashboard path
+      description: The relative path to the child's dashboard view, starting with /.
+      default: /screen-time/child-pc
+      selector:
+        text:
+
+triggers:
+  - trigger: mqtt
+    topic: !input request_topic
+    qos: 1
+
+variables:
+  notify_action: !input notify_action
+  pending_sensor: !input pending_sensor
+  request: "{{ trigger.payload_json }}"
+  approve: "{{ 'SCREEN_TIME_APPROVE_' ~ request.id }}"
+  deny: "{{ 'SCREEN_TIME_DENY_' ~ request.id }}"
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ request is mapping and request.id is string and request.child is string
+         and request.minutes in [15, 30, 60]
+         and as_timestamp(request.expires, 0) > as_timestamp(now()) }}
+
+actions:
+  - wait_template: "{{ state_attr(pending_sensor, 'id') == request.id }}"
+    timeout: 5
+    continue_on_timeout: false
+  - action: "{{ notify_action }}"
+    data:
+      title: Screen time request
+      message: "{{ request.child }} asks for {{ request.minutes }} more minutes."
+      data:
+        tag: "{{ request.id }}"
+        clickAction: !input dashboard_path
+        url: !input dashboard_path
+        actions:
+          - action: "{{ approve }}"
+            title: Approve
+          - action: "{{ deny }}"
+            title: Deny
+  - wait_for_trigger:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "{{ approve }}"
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "{{ deny }}"
+      - trigger: template
+        value_template: "{{ state_attr(pending_sensor, 'id') != request.id }}"
+    timeout:
+      seconds: >-
+        {{ [0, (as_timestamp(request.expires, 0) - as_timestamp(now())) | round(0, 'ceil') | int] | max
+           if state_attr(pending_sensor, 'id') == request.id else 0 }}
+  - if: "{{ wait.trigger is not none and wait.trigger.platform == 'event' }}"
+    then:
+      - action: mqtt.publish
+        data:
+          topic: !input decision_topic
+          qos: 1
+          retain: false
+          payload: "{{ {'id': request.id, 'approved': wait.trigger.event.data.action == approve} | to_json }}"
+  - action: "{{ notify_action }}"
+    data:
+      message: clear_notification
+      data:
+        tag: "{{ request.id }}"
+mode: parallel
