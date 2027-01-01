@@ -56,6 +56,8 @@ internal static class Screen
         using var reader = new StreamReader(pipe, leaveOpen: true);
         using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
         using var stopping = new CancellationTokenSource();
+        // Hardware presentation on the helper desktop can stop after the first frame.
+        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var views = new List<LockWindow>();
         var read = reader.ReadLineAsync(stopping.Token).AsTask();

@@ -76,7 +76,7 @@ actions:
         event_data:
           action: "{{ deny }}"
       - trigger: template
-        value_template: "{{ has_value(pending_sensor) and state_attr(pending_sensor, 'id') != request.id }}"
+        value_template: "{{ state_attr(pending_sensor, 'id') != request.id }}"
     timeout:
       seconds: >-
         {{ [0, (as_timestamp(request.expires, 0) - as_timestamp(now())) | round(0, 'ceil') | int] | max
