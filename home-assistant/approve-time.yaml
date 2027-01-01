@@ -1,0 +1,70 @@
+blueprint:
+  name: Screen time - approve or deny time
+  description: Send an actionable phone notification for one Screen Time computer.
+  domain: automation
+  input:
+    request_topic:
+      name: Request topic
+      description: For example, screen-time/child-pc/request
+      selector:
+        text:
+    decision_topic:
+      name: Decision topic
+      description: For example, screen-time/child-pc/decision
+      selector:
+        text:
+    notify_action:
+      name: Mobile application notification action
+      description: For example, notify.mobile_app_parent_phone
+      selector:
+        text:
+
+triggers:
+  - trigger: mqtt
+    topic: !input request_topic
+    qos: 1
+
+variables:
+  notify_action: !input notify_action
+  request: "{{ trigger.payload_json }}"
+  approve: "{{ 'SCREEN_TIME_APPROVE_' ~ request.id }}"
+  deny: "{{ 'SCREEN_TIME_DENY_' ~ request.id }}"
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ request is mapping and request.id is string and request.child is string
+         and request.minutes in [15, 30, 60]
+         and as_timestamp(request.expires, 0) > as_timestamp(now()) }}
+
+actions:
+  - action: "{{ notify_action }}"
+    data:
+      title: Screen time request
+      message: "{{ request.child }} asks for {{ request.minutes }} more minutes."
+      data:
+        tag: "{{ request.id }}"
+        actions:
+          - action: "{{ approve }}"
+            title: Approve
+          - action: "{{ deny }}"
+            title: Deny
+  - wait_for_trigger:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "{{ approve }}"
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "{{ deny }}"
+    timeout:
+      seconds: "{{ [0, (as_timestamp(request.expires, 0) - as_timestamp(now())) | int(0)] | max }}"
+    continue_on_timeout: false
+  - action: mqtt.publish
+    data:
+      topic: !input decision_topic
+      qos: 1
+      retain: false
+      payload: "{{ {'id': request.id, 'approved': wait.trigger.event.data.action == approve} | to_json }}"
+mode: restart

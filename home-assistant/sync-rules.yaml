@@ -1,0 +1,28 @@
+# Example automation: create a native Schedule helper and an Input number helper.
+# Replace child_pc and child-pc with the helper entity IDs and deviceId respectively.
+alias: Screen time - publish child PC rules
+triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: state
+    entity_id:
+      - schedule.child_pc
+      - input_number.child_pc_daily_minutes
+  - trigger: time_pattern
+    minutes: "/5"
+actions:
+  - condition: template
+    value_template: "{{ has_value('schedule.child_pc') and has_value('input_number.child_pc_daily_minutes') }}"
+  - action: schedule.get_schedule
+    target:
+      entity_id: schedule.child_pc
+    response_variable: schedules
+  - action: mqtt.publish
+    data:
+      topic: screen-time/child-pc/rules
+      qos: 1
+      retain: true
+      payload: >-
+        {{ {'dailyMinutes': states('input_number.child_pc_daily_minutes') | int(-1),
+            'week': schedules['schedule.child_pc']} | to_json }}
+mode: single
