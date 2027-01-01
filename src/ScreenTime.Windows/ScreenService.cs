@@ -76,6 +76,8 @@ internal sealed class ScreenService : ServiceBase
         var lastSave = 0d;
         using var broker = new Broker(config);
         using var mqttStop = CancellationTokenSource.CreateLinkedTokenSource(token);
+        policy.Advance(DateTime.Now);
+        broker.SetState(policy.Usage.Used, policy.Remaining, false, null);
         var mqtt = broker.Run(mqttStop.Token);
         Helper? helper = null;
         TimeRequest? pending = null;
@@ -129,6 +131,12 @@ internal sealed class ScreenService : ServiceBase
                 {
                     try
                     {
+                        var decision = message switch
+                        {
+                            ("decision", var payload) => Messages.ReadDecision(payload, pending, now),
+                            ("approve" or "deny", "PRESS") when pending is not null => new Decision(pending.Id, message.Topic == "approve"),
+                            _ => null
+                        };
                         switch (message.Topic)
                         {
                             case "rules" when Rules.Parse(message.Payload) is { } replacement:
@@ -153,7 +161,7 @@ internal sealed class ScreenService : ServiceBase
                                     Save();
                                 }
                                 break;
-                            case "decision" when Messages.ReadDecision(message.Payload, pending, now) is { } answer:
+                            case "decision" or "approve" or "deny" when decision is { } answer:
                                 if (answer.Approved)
                                 {
                                     policy.Grant(pending!.Minutes);
@@ -163,7 +171,7 @@ internal sealed class ScreenService : ServiceBase
                                 requestStatus = answer.Approved ? "Approved." : "Denied.";
                                 pending = null;
                                 break;
-                            case "decision":
+                            case "decision" or "approve" or "deny":
                                 break;
                             default:
                                 Program.Log($"Ignored invalid screen time {message.Topic} message.");
@@ -237,7 +245,8 @@ internal sealed class ScreenService : ServiceBase
                 if (!shouldLock && !showingApproval)
                     requestStatus = "";
                 previous = shouldLock || helper is not null ? sample with { Session = null } : sample;
-                broker.SetState(policy.Usage.Used, policy.Remaining, helper is { Ready: true } && session == helper.Session);
+                broker.SetState(policy.Usage.Used, policy.Remaining,
+                    helper is { Ready: true } && session == helper.Session, pending);
                 if (awake - lastSave >= 5 || lastLock != policy.Usage.ManualLock)
                 {
                     Save();

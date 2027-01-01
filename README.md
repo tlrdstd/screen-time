@@ -40,8 +40,8 @@ framework-dependent; it does not bundle a runtime.
    trusted by the Windows computer and a host name matching that certificate.
    Do not expose the broker to the internet or allow untrusted clients to
    publish rules, grants, locks, or decisions. If using broker access lists,
-   allow Windows to read its `screen-time/<deviceId>/{rules,lock,grant,decision}`
-   topics and write its `{state,availability,request}` topics and its five
+   allow Windows to read its `screen-time/<deviceId>/{rules,lock,grant,decision,approve,deny}`
+   topics and write its `{state,availability,request}` topics and its eight
    discovery configuration topics under `homeassistant/`. Home Assistant must
    have the complementary access.
 2. In [Helpers](http://home.lan/config/helpers), create a **Schedule** with allowed
@@ -60,14 +60,18 @@ framework-dependent; it does not bundle a runtime.
    `screen-time/<deviceId>/request` and `screen-time/<deviceId>/decision` and
    select the parent's phone by entering its Home Assistant Companion
    notification action, such as `notify.mobile_app_parent_phone`. Set the dashboard
-   path to the child's view, for example `/screen-time/child-pc`. Tapping the
+   path to the child's view, for example `/screen-time/child-pc`, and select
+   the discovered **Pending request** sensor. Tapping the
    notification opens that view; expand the notification to see **Approve**
-   and **Deny**.
-5. After Windows connects, find the five discovered entities on its MQTT device
+   and **Deny**. Home Assistant clears the tagged notification when the request
+   is resolved or expires. Update the Windows app before using this blueprint.
+5. After Windows connects, find the eight discovered entities on its MQTT device
    page. Paste [dashboard.yaml](home-assistant/dashboard.yaml) into a manual card
    and substitute the actual entity identifiers. Leave the usage sensor and
    lock-state sensor included in the Home Assistant recorder. The grant number
    adds the entered minutes each time it is set; it is not a total.
+   The dashboard shows **Approve request** and **Deny request** only while
+   a request is pending.
 
 ## Install on the Windows test virtual machine
 

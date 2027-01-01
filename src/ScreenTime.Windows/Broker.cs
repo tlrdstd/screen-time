@@ -17,7 +17,7 @@ internal sealed class Broker : IDisposable
     private volatile bool ready;
     private Snapshot? latest;
 
-    private sealed record Snapshot(int Used, int Remaining, bool Locked);
+    private sealed record Snapshot(int Used, int Remaining, bool Locked, TimeRequest? Pending);
 
     internal Broker(Configuration config)
     {
@@ -55,8 +55,8 @@ internal sealed class Broker : IDisposable
     internal bool Available => ready && client.IsConnected;
     internal bool TryRead(out (string Topic, string Payload) message) => inbound.TryDequeue(out message);
 
-    internal void SetState(double used, double remaining, bool locked) =>
-        Volatile.Write(ref latest, new((int)(used / 60), (int)Math.Ceiling(remaining / 60), locked));
+    internal void SetState(double used, double remaining, bool locked, TimeRequest? pending) =>
+        Volatile.Write(ref latest, new((int)(used / 60), (int)Math.Ceiling(remaining / 60), locked, pending));
 
     internal async Task<bool> Request(TimeRequest request, CancellationToken token)
     {
@@ -97,13 +97,13 @@ internal sealed class Broker : IDisposable
                         .WithTopicFilter($"{root}/rules", MqttQualityOfServiceLevel.AtLeastOnce)
                         .WithTopicFilter($"{root}/lock")
                         .WithTopicFilter($"{root}/grant")
+                        .WithTopicFilter($"{root}/approve")
+                        .WithTopicFilter($"{root}/deny")
                         .WithTopicFilter($"{root}/decision", MqttQualityOfServiceLevel.AtLeastOnce);
                     var resultSubscriptions = await client.SubscribeAsync(subscriptions.Build(), timeout.Token);
                     if (resultSubscriptions.Items.Any(item => (int)item.ResultCode >= 128))
                         throw new IOException("Broker rejected a screen time subscription.");
                     await Discover(timeout.Token);
-                    await Publish($"{root}/availability", "online", true, timeout.Token);
-                    ready = true;
                     sent = null;
                 }
                 var state = Volatile.Read(ref latest);
@@ -111,6 +111,11 @@ internal sealed class Broker : IDisposable
                 {
                     await Publish($"{root}/state", JsonSerializer.Serialize(state, Messages.Json), true, timeout.Token);
                     sent = state;
+                }
+                if (!ready)
+                {
+                    await Publish($"{root}/availability", "online", true, timeout.Token);
+                    ready = true;
                 }
                 await Task.Delay(500, token);
             }
@@ -154,6 +159,19 @@ internal sealed class Broker : IDisposable
         await Entity("number", "grant", "Grant extra time",
             new() { ["command_topic"] = $"{root}/grant", ["min"] = 0, ["max"] = 120, ["step"] = 1,
                 ["mode"] = "box", ["optimistic"] = true, ["unit_of_measurement"] = "min", ["retain"] = false }, token);
+        await Entity("sensor", "pending_request", "Pending request", new()
+        {
+            ["default_entity_id"] = $"sensor.screen_time_{config.DeviceId.Replace('-', '_').ToLowerInvariant()}_pending_request",
+            ["value_template"] = "{{ (value_json.pending.minutes ~ ' minutes') if value_json.pending else 'None' }}",
+            ["json_attributes_topic"] = $"{root}/state",
+            ["json_attributes_template"] = "{{ (value_json.pending or {}) | to_json }}"
+        }, token);
+        foreach (var (key, name) in new[] { ("approve", "Approve request"), ("deny", "Deny request") })
+            await Entity("button", key, name, new()
+            {
+                ["default_entity_id"] = $"button.screen_time_{config.DeviceId.Replace('-', '_').ToLowerInvariant()}_{key}_request",
+                ["command_topic"] = $"{root}/{key}", ["payload_press"] = "PRESS", ["retain"] = false
+            }, token);
     }
 
     private Task Entity(string component, string key, string name, Dictionary<string, object> data,

@@ -131,7 +131,7 @@ var tests = new (string Name, Action Run)[]
         var now = new DateTimeOffset(monday, TimeSpan.Zero);
         var pending = TimeRequest.Create("Child", 30, now);
         var wire = JsonSerializer.Serialize(new Decision(pending.Id, true), Messages.Json);
-        Check(pending.Expires == now.AddHours(1), "Requests expire after 60 minutes");
+        Check(pending.Requested == now && pending.Expires == now.AddHours(1), "Request timestamps span 60 minutes");
         Check(Messages.ReadDecision(wire, pending, now) is { Approved: true }, "Matched approval");
         Check(Messages.ReadDecision(wire, pending, now.AddMinutes(59)) is { Approved: true }, "Late approval");
         Check(Messages.ReadDecision(wire, null, now) is null, "Duplicate after consumption");

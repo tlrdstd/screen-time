@@ -18,6 +18,11 @@ blueprint:
       description: For example, notify.mobile_app_parent_phone
       selector:
         text:
+    pending_sensor:
+      name: Pending request sensor
+      selector:
+        entity:
+          domain: sensor
     dashboard_path:
       name: Screen time dashboard path
       description: The relative path to the child's dashboard view, starting with /.
@@ -32,6 +37,7 @@ triggers:
 
 variables:
   notify_action: !input notify_action
+  pending_sensor: !input pending_sensor
   request: "{{ trigger.payload_json }}"
   approve: "{{ 'SCREEN_TIME_APPROVE_' ~ request.id }}"
   deny: "{{ 'SCREEN_TIME_DENY_' ~ request.id }}"
@@ -44,6 +50,9 @@ conditions:
          and as_timestamp(request.expires, 0) > as_timestamp(now()) }}
 
 actions:
+  - wait_template: "{{ state_attr(pending_sensor, 'id') == request.id }}"
+    timeout: 5
+    continue_on_timeout: false
   - action: "{{ notify_action }}"
     data:
       title: Screen time request
@@ -66,13 +75,23 @@ actions:
         event_type: mobile_app_notification_action
         event_data:
           action: "{{ deny }}"
+      - trigger: template
+        value_template: "{{ has_value(pending_sensor) and state_attr(pending_sensor, 'id') != request.id }}"
     timeout:
-      seconds: "{{ [0, (as_timestamp(request.expires, 0) - as_timestamp(now())) | int(0)] | max }}"
-    continue_on_timeout: false
-  - action: mqtt.publish
+      seconds: >-
+        {{ [0, (as_timestamp(request.expires, 0) - as_timestamp(now())) | round(0, 'ceil') | int] | max
+           if state_attr(pending_sensor, 'id') == request.id else 0 }}
+  - if: "{{ wait.trigger is not none and wait.trigger.platform == 'event' }}"
+    then:
+      - action: mqtt.publish
+        data:
+          topic: !input decision_topic
+          qos: 1
+          retain: false
+          payload: "{{ {'id': request.id, 'approved': wait.trigger.event.data.action == approve} | to_json }}"
+  - action: "{{ notify_action }}"
     data:
-      topic: !input decision_topic
-      qos: 1
-      retain: false
-      payload: "{{ {'id': request.id, 'approved': wait.trigger.event.data.action == approve} | to_json }}"
-mode: restart
+      message: clear_notification
+      data:
+        tag: "{{ request.id }}"
+mode: parallel

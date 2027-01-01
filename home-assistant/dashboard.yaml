@@ -11,6 +11,17 @@ cards:
       - binary_sensor.example_child_screen_time_screen_locked
       - button.example_child_screen_time_lock_now
       - number.example_child_screen_time_grant_extra_time
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: sensor.screen_time_child_pc_pending_request
+        state_not: ["None", "unknown", "unavailable"]
+    card:
+      type: entities
+      entities:
+        - sensor.screen_time_child_pc_pending_request
+        - button.screen_time_child_pc_approve_request
+        - button.screen_time_child_pc_deny_request
   - type: history-graph
     title: Usage history
     hours_to_show: 48
