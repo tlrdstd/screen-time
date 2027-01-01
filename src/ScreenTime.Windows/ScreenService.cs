@@ -227,6 +227,8 @@ internal sealed class ScreenService : ServiceBase
                             if (await broker.Request(request, token))
                             {
                                 pending = request;
+                                Program.Log($"Published screen time request {request.Id} for {requested} minutes.",
+                                    EventLogEntryType.Information);
                                 requestStatus = $"Request sent for {requested} minutes \u2014 waiting for a parent.";
                             }
                             else

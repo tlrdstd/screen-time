@@ -105,13 +105,15 @@ internal static class Screen
                     {
                         var view = new LockWindow(minutes =>
                         {
+                            Program.Log($"Lock screen request button clicked: {minutes} minutes " +
+                                $"(can request: {status?.CanRequest == true}, pipe write in progress: {write is not null}, " +
+                                $"awaiting acknowledgement: {sendingMinutes is not null}).", EventLogEntryType.Information);
                             if (sendingMinutes is not null || write is not null || status?.CanRequest != true)
                                 return;
                             sendingMinutes = minutes;
                             Send(new(Minutes: minutes));
                         });
                         views.Add(view);
-                        view.Update(status, write is null, sendingMinutes);
                         view.Show();
                         var bounds = monitor.Bounds;
                         if (!SetWindowPos(new WindowInteropHelper(view).Handle, new IntPtr(-1),
@@ -212,11 +214,7 @@ internal static class Screen
             {
                 var button = new Button { Content = $"{minutes} minutes", Margin = new Thickness(5),
                     Padding = new Thickness(12, 8, 12, 8), FontSize = 18 };
-                button.Click += (_, _) =>
-                {
-                    buttons.IsEnabled = false;
-                    ask(minutes);
-                };
+                button.Click += (_, _) => ask(minutes);
                 buttons.Children.Add(button);
             }
             center.Children.Add(buttons);
