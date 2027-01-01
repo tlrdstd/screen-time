@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+#Requires -Version 7
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
@@ -7,10 +7,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if ($PSVersionTable.PSEdition -ne 'Desktop') {
-    throw 'Run this installer in Windows PowerShell (powershell.exe).'
-}
-
 $name = 'ScreenTime'
 $root = Join-Path $env:ProgramFiles $name
 $app = Join-Path $root 'app'
@@ -44,7 +40,7 @@ Get-ChildItem -LiteralPath $source -Force | ForEach-Object {
 Copy-Item -LiteralPath $configuration -Destination (Join-Path $data 'config.json')
 
 if (-not [System.Diagnostics.EventLog]::SourceExists($name)) {
-    New-EventLog -LogName Application -Source $name
+    [System.Diagnostics.EventLog]::CreateEventSource($name, 'Application')
 }
 $exe = Join-Path $app 'ScreenTime.Windows.exe'
 New-Service -Name $name -DisplayName 'Screen Time' -BinaryPathName ('"{0}"' -f $exe) `

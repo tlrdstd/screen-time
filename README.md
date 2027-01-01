@@ -77,12 +77,19 @@ framework-dependent; it does not bundle a runtime.
    Use a unique `deviceId` matching the Home Assistant topics. Do not commit the
    file with the password. Restrict access to the copy and remove it from the
    staging folder after installation.
-3. In an elevated **Windows PowerShell** window, install the Desktop Runtime
-   matching the published build and register the service:
+3. In an elevated terminal, install PowerShell 7 and the Desktop Runtime
+   matching the published build:
 
    ```powershell
+   winget install --exact --id Microsoft.PowerShell
    winget install --exact --id Microsoft.DotNet.DesktopRuntime.10 --architecture x64
-   .\install.ps1 -PublishDirectory .\win-x64 -ConfigurationFile .\screen-time.local.json
+   ```
+
+   Open a new elevated terminal in the staging folder and register the service
+   with PowerShell 7:
+
+   ```powershell
+   pwsh -NoProfile -File .\install.ps1 -PublishDirectory .\win-x64 -ConfigurationFile .\screen-time.local.json
    ```
 
    Use `--architecture arm64` for an Arm build. If script execution is blocked,
