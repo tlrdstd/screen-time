@@ -5,11 +5,23 @@ namespace ScreenTime;
 internal sealed class AudioMute : IDisposable
 {
     private List<(IEndpointVolume Volume, bool WasMuted)>? endpoints;
+    private bool audioFailed;
 
     internal void Mute()
     {
-        if (endpoints is not null)
+        if (audioFailed || endpoints is not null)
             return;
+
+        try { MuteEndpoints(); }
+        catch (Exception e)
+        {
+            ReportFailure(e);
+            Restore();
+        }
+    }
+
+    private void MuteEndpoints()
+    {
         endpoints = [];
         var type = Type.GetTypeFromCLSID(new("BCDE0395-E52F-467C-8E3D-C4579291692E"), true)!;
         var enumerator = (IDeviceEnumerator)Activator.CreateInstance(type)!;
@@ -29,7 +41,7 @@ internal sealed class AudioMute : IDisposable
                         var volume = (IEndpointVolume)instance;
                         bool wasMuted;
                         try { volume.GetMute(out wasMuted); }
-                        catch (COMException)
+                        catch
                         {
                             Marshal.ReleaseComObject(volume);
                             throw;
@@ -53,9 +65,24 @@ internal sealed class AudioMute : IDisposable
         endpoints = null;
         foreach (var (volume, wasMuted) in muted)
         {
-            try { volume.SetMute(wasMuted, IntPtr.Zero); }
-            catch (COMException e) { Program.Log($"Could not restore an audio endpoint: {e.Message}"); }
-            finally { Marshal.ReleaseComObject(volume); }
+            try
+            {
+                try { volume.SetMute(wasMuted, IntPtr.Zero); }
+                finally { Marshal.ReleaseComObject(volume); }
+            }
+            catch (Exception e) { ReportFailure(e); }
+        }
+    }
+
+    private void ReportFailure(Exception error)
+    {
+        if (audioFailed)
+            return;
+        audioFailed = true;
+        try { Program.Log($"Audio muting disabled for this lock screen: {error}"); }
+        catch (Exception)
+        {
+            // Event logging must not turn an optional audio failure into a lock-screen failure.
         }
     }
 
@@ -67,7 +94,7 @@ internal sealed class AudioMute : IDisposable
         void EnumAudioEndpoints(int flow, uint states, out IDeviceCollection devices);
     }
 
-    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-C0A69DDA4ABB"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IDeviceCollection
     {
         void GetCount(out uint count);
