@@ -17,6 +17,17 @@ internal static class Screen
 {
     internal static int Run(string pipeName)
     {
+        var result = 1;
+        // Bind a fresh thread to the desktop before WPF can create any windows or hooks.
+        var thread = new Thread(() => result = RunOnDesktopThread(pipeName));
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        return result;
+    }
+
+    private static int RunOnDesktopThread(string pipeName)
+    {
         try
         {
             return Show(pipeName);
@@ -35,12 +46,12 @@ internal static class Screen
         if (!Sessions.IsUnlockedConsole(session))
             return 1;
 
-        using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-        pipe.Connect(5000);
         var name = $"ScreenTime-{pipeName}";
         using var normal = Desktop.OpenDefault();
         using var desktop = Desktop.Create(name);
+        using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        pipe.Connect(5000);
         using var audio = new AudioMute();
         using var reader = new StreamReader(pipe, leaveOpen: true);
         using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
