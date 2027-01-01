@@ -75,7 +75,7 @@ internal sealed class Updater(Broker broker) : IDisposable
     private void Publish(bool installing) => broker.SetUpdate(JsonSerializer.Serialize(new
     {
         installed_version = Installed, latest_version = Available?.Version ?? Installed, title = "Screen Time",
-        release_summary = Available?.Summary ?? "", release_url = latest?.Url, in_progress = installing
+        release_summary = Available?.Summary ?? "", release_url = latest?.Url ?? "https://github.com/tlrdstd/screen-time/releases", in_progress = installing
     }));
 
     private async Task Install(AppRelease release, CancellationToken token)
