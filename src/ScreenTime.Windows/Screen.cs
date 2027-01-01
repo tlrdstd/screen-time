@@ -3,13 +3,9 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using System.Drawing;
 using System.Text.Json;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Interop;
-using System.Windows.Media;
-using System.Windows.Threading;
-using Forms = System.Windows.Forms;
+using System.Windows.Forms;
 
 namespace ScreenTime;
 
@@ -18,7 +14,7 @@ internal static class Screen
     internal static int Run(string pipeName)
     {
         var result = 1;
-        // Bind a fresh thread to the desktop before WPF can create any windows or hooks.
+        // Bind a fresh thread to the desktop before it creates any windows or hooks.
         var thread = new Thread(() => result = RunOnDesktopThread(pipeName));
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
@@ -56,9 +52,11 @@ internal static class Screen
         using var reader = new StreamReader(pipe, leaveOpen: true);
         using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
         using var stopping = new CancellationTokenSource();
-        // Hardware presentation on the helper desktop can stop after the first frame.
-        RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
-        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        // WinForms paints on this thread, which is already bound to the lock desktop.
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        Application.EnableVisualStyles();
+        using var app = new ApplicationContext();
         var views = new List<LockWindow>();
         var read = reader.ReadLineAsync(stopping.Token).AsTask();
         ScreenStatus? status = null;
@@ -66,7 +64,7 @@ internal static class Screen
         Task? write = null;
         var readyReported = false;
         var failed = false;
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        using var timer = new System.Windows.Forms.Timer { Interval = 250 };
 
         void Send(HelperMessage message)
         {
@@ -89,7 +87,7 @@ internal static class Screen
                 {
                     if (read.GetAwaiter().GetResult() is not { } line)
                     {
-                        app.Shutdown();
+                        app.ExitThread();
                         return;
                     }
                     var nextStatus = JsonSerializer.Deserialize<ScreenStatus>(line, Messages.Json) ??
@@ -103,7 +101,7 @@ internal static class Screen
                     return;
                 if (views.Count == 0)
                 {
-                    foreach (var monitor in Forms.Screen.AllScreens)
+                    foreach (var monitor in System.Windows.Forms.Screen.AllScreens)
                     {
                         var view = new LockWindow(minutes =>
                         {
@@ -116,11 +114,8 @@ internal static class Screen
                             Send(new(Minutes: minutes));
                         });
                         views.Add(view);
+                        view.Bounds = monitor.Bounds;
                         view.Show();
-                        var bounds = monitor.Bounds;
-                        if (!SetWindowPos(new WindowInteropHelper(view).Handle, new IntPtr(-1),
-                            bounds.X, bounds.Y, bounds.Width, bounds.Height, 0x0010))
-                            throw new Win32Exception();
                     }
                     if (views.Count == 0)
                         throw new InvalidOperationException("No displays are available for the lock screen.");
@@ -159,17 +154,19 @@ internal static class Screen
             {
                 Program.Log($"Lock screen could not continue: {e}");
                 failed = true;
-                app.Shutdown();
+                app.ExitThread();
             }
         }
 
         timer.Tick += Tick;
         timer.Start();
-        try { app.Run(); }
+        try { Application.Run(app); }
         finally
         {
             timer.Stop();
             stopping.Cancel();
+            foreach (var view in views)
+                view.CloseForShutdown();
             try
             {
                 if (string.Equals(Desktop.InputName(), name, StringComparison.OrdinalIgnoreCase))
@@ -181,55 +178,60 @@ internal static class Screen
         return failed ? 1 : 0;
     }
 
-    [DllImport("user32", SetLastError = true)]
-    private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y,
-        int width, int height, uint flags);
-
-    private sealed class LockWindow : System.Windows.Window
+    private sealed class LockWindow : Form
     {
-        private readonly TextBlock reason = Label(22);
-        private readonly TextBlock schedule = Label(20);
-        private readonly TextBlock request = Label(18);
-        private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal,
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
+        private readonly Label reason = CreateLabel(22), schedule = CreateLabel(20), request = CreateLabel(18);
+        private readonly FlowLayoutPanel buttons = new() { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.None };
+        private readonly TableLayoutPanel layout = new() { AutoSize = true, ColumnCount = 1 };
         private bool closing;
 
         internal LockWindow(Action<int> ask)
         {
-            WindowStyle = WindowStyle.None;
-            ResizeMode = ResizeMode.NoResize;
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
-            Topmost = true;
-            Background = Brushes.Black;
-            Foreground = Brushes.White;
-            var center = new StackPanel { VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = System.Windows.HorizontalAlignment.Center };
-            var heading = Label(48);
+            TopMost = true;
+            BackColor = Color.Black;
+            ForeColor = Color.White;
+            var heading = CreateLabel(48, FontStyle.Bold);
             heading.Text = "Time's up";
-            heading.FontWeight = FontWeights.Bold;
-            center.Children.Add(heading);
-            center.Children.Add(reason);
-            center.Children.Add(schedule);
-            center.Children.Add(new TextBlock { Text = "Request more time", FontSize = 22,
-                TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 26, 0, 0) });
+            var prompt = CreateLabel(22);
+            prompt.Text = "Request more time";
+            prompt.Margin = new Padding(0, 26, 0, 0);
             foreach (var minutes in new[] { 15, 30, 60 })
             {
-                var button = new Button { Content = $"{minutes} minutes", Margin = new Thickness(5),
-                    Padding = new Thickness(12, 8, 12, 8), FontSize = 18 };
+                var button = new Button { Text = $"{minutes} minutes", AutoSize = true, Margin = new Padding(5),
+                    Padding = new Padding(12, 8, 12, 8), Font = new Font(Font.FontFamily, 18),
+                    BackColor = Color.White, ForeColor = Color.Black, UseVisualStyleBackColor = false };
                 button.Click += (_, _) => ask(minutes);
-                buttons.Children.Add(button);
+                buttons.Controls.Add(button);
             }
-            center.Children.Add(buttons);
-            center.Children.Add(request);
-            Content = center;
-            Application.Current.Dispatcher.ShutdownStarted += (_, _) => closing = true;
-            Closing += (_, e) => e.Cancel = !closing;
+            layout.Controls.AddRange([heading, reason, schedule, prompt, buttons, request]);
+            Controls.Add(layout);
+            layout.SizeChanged += (_, _) => Center();
+            Resize += (_, _) => Center();
         }
 
-        private static TextBlock Label(double size) => new()
+        private static Label CreateLabel(float size, FontStyle style = FontStyle.Regular) => new()
         {
-            FontSize = size, Foreground = Brushes.White, TextAlignment = TextAlignment.Center
+            AutoSize = true, Anchor = AnchorStyles.None, ForeColor = Color.White,
+            Font = new Font(SystemFonts.MessageBoxFont!.FontFamily, size, style)
         };
+
+        private void Center() => layout.Location =
+            new((ClientSize.Width - layout.Width) / 2, (ClientSize.Height - layout.Height) / 2);
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            e.Cancel = !closing;
+            base.OnFormClosing(e);
+        }
+
+        internal void CloseForShutdown()
+        {
+            closing = true;
+            Close();
+        }
 
         internal void Update(ScreenStatus status, bool writable, int? sendingMinutes)
         {
@@ -237,7 +239,7 @@ internal static class Screen
             schedule.Text = status.NextUnlock is { } next ? $"Next scheduled unlock: {next:g}" :
                 status.Reason.Length > 0 ? "No automatic unlock is scheduled." : "";
             request.Text = sendingMinutes is { } minutes ? $"Sending request for {minutes} minutes..." : status.RequestStatus;
-            buttons.IsEnabled = writable && sendingMinutes is null && status.CanRequest;
+            buttons.Enabled = writable && sendingMinutes is null && status.CanRequest;
         }
     }
 }
