@@ -35,7 +35,7 @@ framework-dependent; it does not bundle a runtime.
 ## Set up Home Assistant
 
 1. Set up the [Mosquitto broker app](https://github.com/home-assistant/addons/tree/master/mosquitto)
-   and the [MQTT integration](http://home.lan/config/integrations). Use a
+   and the [MQTT integration](http://homeassistant.local:8123/config/integrations). Use a
    dedicated broker credential for each computer. Prefer TLS with a certificate
    trusted by the Windows computer and a host name matching that certificate.
    Do not expose the broker to the internet or allow untrusted clients to
@@ -44,10 +44,10 @@ framework-dependent; it does not bundle a runtime.
    topics and write its `{state,availability,request}` topics and its eight
    discovery configuration topics under `homeassistant/`. Home Assistant must
    have the complementary access.
-2. In [Helpers](http://home.lan/config/helpers), create a **Schedule** with allowed
+2. In [Helpers](http://homeassistant.local:8123/config/helpers), create a **Schedule** with allowed
    weekly blocks and a **Number** helper for daily minutes (minimum `0`, maximum
    `1440`, step `1`). Set the computer and Home Assistant to the same time zone.
-3. In [Automations](http://home.lan/config/automation/dashboard), create an
+3. In [Automations](http://homeassistant.local:8123/config/automation/dashboard), create an
    automation using [sync-rules.yaml](home-assistant/sync-rules.yaml). Replace
    the helper entity identifiers and topic's `child-pc` with your own. This
    automation uses `schedule.get_schedule` and sends the entire week, not just
@@ -127,7 +127,7 @@ visible to Windows.
    mute state return promptly (target: about one second after Windows receives
    the decision).
 4. Confirm that **Lock now** locks immediately, a direct grant clears it, and
-   usage and lock transitions appear in [History](http://home.lan/history).
+   usage and lock transitions appear in [History](http://homeassistant.local:8123/history).
    Check that Windows lock, sleep, and a switched-away child do not accrue time.
 5. Disconnect the broker after rules have synchronized. Check that requests are
    unavailable but limits still apply. Sleep or restart across the next
