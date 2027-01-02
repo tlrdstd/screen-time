@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Security.AccessControl;
 using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text.Json;
@@ -25,7 +24,6 @@ internal sealed class ScreenService : ServiceBase
 
     protected override void OnStart(string[] args)
     {
-        MigrateFolderAccess();
         var config = Configuration.Load(Path.Combine(DataDirectory, "config.json"));
         var child = (SecurityIdentifier)new NTAccount(config.Account).Translate(typeof(SecurityIdentifier));
         stopping = new();
@@ -44,37 +42,6 @@ internal sealed class ScreenService : ServiceBase
                 Stop();
             }
         });
-    }
-
-    // One-time migration for installs from 0.3.0 and earlier, which granted Users access to app only.
-    // Remove after 0.4.0. Protect data first so widening the root never exposes it.
-    private static void MigrateFolderAccess()
-    {
-        try
-        {
-            var data = new DirectoryInfo(DataDirectory);
-            var dataSecurity = data.GetAccessControl();
-            if (!dataSecurity.AreAccessRulesProtected)
-            {
-                dataSecurity.SetAccessRuleProtection(true, true);
-                data.SetAccessControl(dataSecurity);
-            }
-            var root = data.Parent!;
-            var security = root.GetAccessControl();
-            var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
-            var inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
-            if (security.GetAccessRules(true, false, typeof(SecurityIdentifier)).OfType<FileSystemAccessRule>()
-                .Any(r => r.IdentityReference == users && r.InheritanceFlags == inherit))
-                return;
-            security.RemoveAccessRuleAll(new(users, FileSystemRights.ReadAndExecute, AccessControlType.Allow));
-            security.AddAccessRule(new(users, FileSystemRights.ReadAndExecute, inherit, PropagationFlags.None,
-                AccessControlType.Allow));
-            root.SetAccessControl(security);
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            Program.Log($"Could not update the install folder permissions: {e.Message}");
-        }
     }
 
     private static double Clock() => Environment.TickCount64 / 1000d;

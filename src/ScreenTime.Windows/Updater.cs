@@ -4,7 +4,6 @@ using System.IO.Compression;
 using System.Net.Http;
 using System.Reflection;
 using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text.Json;
 
 namespace ScreenTime;
@@ -13,9 +12,6 @@ internal sealed class Updater(Broker broker) : IDisposable
 {
     private const string LatestRelease = "https://api.github.com/repos/tlrdstd/screen-time/releases/latest";
     private static readonly string Folder = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "updates"));
-    // One-time migration: updaters from 0.3.0 and earlier wait for the started version here. Remove after 0.4.0.
-    private static readonly string LegacyFolder =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ScreenTime", "updates");
     internal static readonly string Installed = (Assembly.GetEntryAssembly()?
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0").Split('+')[0];
     private readonly HttpClient http = new() { Timeout = TimeSpan.FromMinutes(5) };
@@ -116,20 +112,12 @@ internal sealed class Updater(Broker broker) : IDisposable
         {
             Directory.CreateDirectory(Folder);
             File.WriteAllText(Path.Combine(Folder, "started-version"), Installed);
-            // Standard users can create ProgramData folders; 0.3.0 created this one as SYSTEM.
-            if (new[] { LegacyFolder, Path.GetDirectoryName(LegacyFolder)! }.All(SystemOwned))
-                File.WriteAllText(Path.Combine(LegacyFolder, "started-version"), Installed);
         }
         catch (Exception e)
         {
             Program.Log($"Could not record the running Screen Time version: {e.Message}");
         }
     }
-
-    private static bool SystemOwned(string path) =>
-        new DirectoryInfo(path) is { Exists: true } folder && !folder.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
-        folder.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) is SecurityIdentifier owner &&
-        (owner.IsWellKnown(WellKnownSidType.LocalSystemSid) || owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid));
 
     public void Dispose() => http.Dispose();
 }

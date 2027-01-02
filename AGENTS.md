@@ -32,9 +32,8 @@ Before committing, check every new or changed file for this information.
   no anti-tamper safeguards.
 - Locking a few seconds late is fine; don't optimize around or past that
   delay (owner decision).
-- Remove one-time upgrade steps (such as the service reapplying install-folder
-  permissions for older installs) in the next cleanup pull request after every
-  computer has updated past them.
+- Remove one-time upgrade steps (such as migrating older installs) in the next
+  cleanup pull request after every computer has updated past them.
 - Verify each new test fails before the fix. Back claims with raw evidence such
   as test output, log lines or screenshots; keep real ones out of the
   repository (see above).
