@@ -136,7 +136,7 @@ script:
 automation:
   - id: screen_time_request_notification
     alias: Screen time - request notification
-    description: Notify parents of a time request and clear the notification once it is resolved anywhere.
+    description: Notify parents of a time request, apply Approve or Deny from a phone (recording who pressed it), and clear the notification once the request is resolved anywhere.
     mode: parallel
     max: 20
     triggers:
@@ -175,40 +175,42 @@ automation:
                 {%- set ns.items = ns.items + [{'action': prefix ~ m, 'title': 'Approve ' ~ m ~ ' min'}] -%}
               {%- endfor -%}
               {{ ns.items + [{'action': prefix ~ 'DENY', 'title': 'Deny'}] }}
-      - wait_template: "{{ state_attr(sensor, 'id') != request.id }}"
+      # Wait for a phone action, or for the request to be resolved anywhere else.
+      - wait_for_trigger:
+          - trigger: event
+            event_type: mobile_app_notification_action
+            event_data: { action: "{{ prefix ~ request.minutes }}" }
+          - trigger: event
+            event_type: mobile_app_notification_action
+            event_data: { action: "{{ prefix ~ 30 }}" }
+          - trigger: event
+            event_type: mobile_app_notification_action
+            event_data: { action: "{{ prefix ~ 'DENY' }}" }
+          - trigger: template
+            value_template: "{{ state_attr(sensor, 'id') != request.id }}"
         timeout:
           seconds: "{{ ([0, as_timestamp(request.expires, 0) - as_timestamp(now())] | max | int) + 5 }}"
+      - if: "{{ wait.trigger is not none and wait.trigger.platform == 'event' }}"
+        then:
+          - variables:
+              choice: "{{ wait.trigger.event.data.action.split('|')[3] }}"
+              by: >-
+                {{ states.person | selectattr('attributes.user_id', 'eq', wait.trigger.event.context.user_id)
+                   | map(attribute='name') | first | default('Someone') }}
+          - if: "{{ choice == 'DENY' }}"
+            then:
+              - action: script.screen_time_deny
+                data: { device: "{{ device }}", request: "{{ request.id }}", by: "{{ by }}" }
+            else:
+              - action: script.screen_time_approve
+                data: { device: "{{ device }}", request: "{{ request.id }}", minutes: "{{ choice | int }}", by: "{{ by }}" }
+          - wait_template: "{{ state_attr(sensor, 'id') != request.id }}"
+            timeout: 10
       - action: script.screen_time_notify_parents
         data:
           message: clear_notification
           data:
             tag: "{{ request.id }}"
-
-  - id: screen_time_notification_action
-    alias: Screen time - notification action
-    description: Apply Approve or Deny from a phone notification, recording who pressed it.
-    mode: queued
-    triggers:
-      - trigger: event
-        event_type: mobile_app_notification_action
-    conditions:
-      - condition: template
-        value_template: >-
-          {{ trigger.event.data.action is string and trigger.event.data.action.startswith('SCREEN_TIME|')
-             and trigger.event.data.action.split('|') | count == 4 }}
-    variables:
-      parts: "{{ trigger.event.data.action.split('|') }}"
-      by: >-
-        {{ states.person | selectattr('attributes.user_id', 'eq', trigger.event.context.user_id)
-           | map(attribute='name') | first | default('Someone') }}
-    actions:
-      - if: "{{ parts[3] == 'DENY' }}"
-        then:
-          - action: script.screen_time_deny
-            data: { device: "{{ parts[1] }}", request: "{{ parts[2] }}", by: "{{ by }}" }
-        else:
-          - action: script.screen_time_approve
-            data: { device: "{{ parts[1] }}", request: "{{ parts[2] }}", minutes: "{{ parts[3] | int }}", by: "{{ by }}" }
 
   - id: screen_time_request_history
     alias: Screen time - request history
