@@ -22,7 +22,7 @@ The computer also records how long each app was in the foreground during
 counted time, by executable name only (for example `msedge`), and resets it at
 midnight. Time with no known app (for example while the tray restarts) still
 counts against the limit but isn't listed. Some built-in Windows apps, such as
-Settings, appear as `ApplicationFrameHost`.
+Calculator, appear as `ApplicationFrameHost`.
 
 While the child is signed in, a tray icon shows the time left and when the
 allowed hours end. Clicking it opens a small panel where the child can request
