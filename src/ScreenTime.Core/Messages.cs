@@ -102,8 +102,7 @@ public static class Messages
             JsonSerializer.Deserialize<DecisionPayload>(payload, Json) is not { Id: { } id, Approved: { } approved } decision ||
             id != pending.Id)
             return null;
-        // An approval may grant a different amount than requested; without minutes it grants the request.
-        var minutes = approved ? decision.Minutes ?? pending.Minutes : pending.Minutes;
-        return minutes is < 1 or > MaxGrantMinutes ? null : new(id, approved, minutes, CleanReason(decision.By));
+        var minutes = approved ? decision.Minutes : pending.Minutes;
+        return minutes is >= 1 and <= MaxGrantMinutes ? new(id, approved, minutes.Value, CleanReason(decision.By)) : null;
     }
 }

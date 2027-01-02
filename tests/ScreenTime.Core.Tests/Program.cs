@@ -273,8 +273,8 @@ var tests = new (string Name, Action Run)[]
         Check(pending.Reason == "Zoom call" && TimeRequest.Create("Child", 60, now, " ").Reason is null, "Reason trimmed");
         Check(TimeRequest.Create("Child", 60, now, new string('x', 150)).Reason!.Length == 100, "Reason capped");
         Check(JsonSerializer.Serialize(pending, Messages.Json).Contains("\"reason\":\"Zoom call\""), "Reason published");
-        Check(Messages.ReadDecision($$"""{"id":"{{id}}","approved":true}""", pending, now) is { Minutes: 60 },
-            "Legacy approval grants the request");
+        Check(Messages.ReadDecision($$"""{"id":"{{id}}","approved":true}""", pending, now) is null,
+            "Approval without minutes is rejected");
         Check(Messages.ReadDecision($$"""{"id":"{{id}}","approved":true,"minutes":30}""", pending, now) is { Minutes: 30 },
             "Partial approval");
         Check(Messages.ReadDecision($$"""{"id":"{{id}}","approved":true,"minutes":0}""", pending, now) is null &&
