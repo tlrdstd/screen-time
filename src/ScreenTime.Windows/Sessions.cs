@@ -10,7 +10,7 @@ namespace ScreenTime;
 internal static class Sessions
 {
     private const int Active = 0, Unlocked = 1, SessionInfoEx = 25;
-    private static readonly SecurityIdentifier Administrators = new(WellKnownSidType.BuiltinAdministratorsSid, null);
+    private const string Administrators = "S-1-5-32-544";
 
     internal static uint? EligibleConsole(SecurityIdentifier child)
     {
@@ -20,40 +20,14 @@ internal static class Sessions
         using (token)
         using (var user = new WindowsIdentity(token.DangerousGetHandle()))
         {
-            if (user.User != child || !IsNonAdministrator(token))
+            // Claims include deny-only groups, so a filtered administrator token is still recognized.
+            if (user.User != child || user.Claims.Any(c => c.Value == Administrators))
                 return null;
         }
         return IsUnlockedConsole(session) ? session : null;
     }
 
-    private static bool IsNonAdministrator(SafeAccessTokenHandle token)
-    {
-        // Inspect raw groups because WindowsIdentity.Groups omits deny-only administrator groups.
-        GetTokenInformation(token, 2, IntPtr.Zero, 0, out var size);
-        if (size < sizeof(int))
-            return false;
-        var buffer = Marshal.AllocHGlobal(size);
-        try
-        {
-            if (!GetTokenInformation(token, 2, buffer, size, out _))
-                return false;
-            var count = Marshal.ReadInt32(buffer);
-            var offset = Marshal.OffsetOf<GroupList>(nameof(GroupList.First)).ToInt32();
-            var entrySize = Marshal.SizeOf<Group>();
-            if (count <= 0 || count > (size - offset) / entrySize)
-                return false;
-            for (var i = 0; i < count; i++)
-                if (new SecurityIdentifier(Marshal.ReadIntPtr(buffer, offset + i * entrySize)) == Administrators)
-                    return false;
-            return true;
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(buffer);
-        }
-    }
-
-    internal static bool IsUnlockedConsole(uint session)
+    private static bool IsUnlockedConsole(uint session)
     {
         if (session != WTSGetActiveConsoleSessionId() ||
             !WTSQuerySessionInformation(IntPtr.Zero, session, SessionInfoEx, out var buffer, out var size))
@@ -99,11 +73,6 @@ internal static class Sessions
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct GroupList { internal uint Count; internal Group First; }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Group { internal IntPtr Sid; internal uint Attributes; }
-
-    [StructLayout(LayoutKind.Sequential)]
     private struct SessionInfoPrefix
     {
         internal int Level;
@@ -143,9 +112,6 @@ internal static class Sessions
     private static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32", SetLastError = true)]
     internal static extern bool GetExitCodeProcess(SafeProcessHandle process, out uint code);
-    [DllImport("advapi32", SetLastError = true)]
-    private static extern bool GetTokenInformation(SafeAccessTokenHandle token, int kind, IntPtr buffer,
-        int length, out int required);
     [DllImport("userenv", SetLastError = true)]
     private static extern bool CreateEnvironmentBlock(out IntPtr environment, SafeAccessTokenHandle token, bool inherit);
     [DllImport("userenv")]

@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Drawing;
@@ -9,10 +8,10 @@ namespace ScreenTime;
 
 internal static class Screen
 {
+    // SetThreadDesktop fails on Main's thread (COM's main STA owns a window), so use a fresh STA thread.
     internal static int Run(string pipeName)
     {
         var result = 1;
-        // Bind a fresh thread to the desktop before it creates any windows or hooks.
         var thread = new Thread(() => result = RunOnDesktopThread(pipeName));
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
@@ -35,11 +34,6 @@ internal static class Screen
 
     private static int Show(string pipeName)
     {
-        using var process = Process.GetCurrentProcess();
-        var session = (uint)process.SessionId;
-        if (!Sessions.IsUnlockedConsole(session))
-            return 1;
-
         // A separate desktop has no taskbar, Start menu, Alt+Tab, Win+D or other windows. A plain topmost
         // full-screen window can't block those without keyboard hooks.
         var name = $"ScreenTime-{pipeName}";
@@ -97,25 +91,18 @@ internal static class Screen
                 foreach (var view in views)
                     view.Update(status, !channel.Busy, sendingMinutes);
 
-                if (!Sessions.IsUnlockedConsole(session))
-                    return;
-                var input = Desktop.InputName();
-                if (string.Equals(input, "Default", StringComparison.OrdinalIgnoreCase))
-                {
-                    // A simultaneous secure-desktop transition can invalidate this switch.
-                    try { desktop.Activate(); }
-                    catch (Win32Exception) when (!string.Equals(Desktop.InputName(), "Default",
-                        StringComparison.OrdinalIgnoreCase)) { }
-                    input = Desktop.InputName();
-                }
-                if (string.Equals(input, name, StringComparison.OrdinalIgnoreCase) && !readyReported && !channel.Busy)
+                // The service stops this screen when the session is locked or switched away. A switch that races
+                // the secure desktop fails and is retried on the next tick.
+                if (string.Equals(Desktop.InputName(), "Default", StringComparison.OrdinalIgnoreCase))
+                    desktop.Activate();
+                if (string.Equals(Desktop.InputName(), name, StringComparison.OrdinalIgnoreCase) && !readyReported &&
+                    !channel.Busy)
                 {
                     channel.Send(new(Ready: true));
                     readyReported = true;
                 }
             }
-            catch (Exception e) when (e is IOException or JsonException or Win32Exception or
-                InvalidOperationException)
+            catch (Exception e) when (e is IOException or JsonException or InvalidOperationException)
             {
                 Program.Log($"Lock screen could not continue: {e}");
                 failed = true;
@@ -131,13 +118,8 @@ internal static class Screen
             timer.Stop();
             foreach (var view in views)
                 view.CloseForShutdown();
-            try
-            {
-                if (string.Equals(Desktop.InputName(), name, StringComparison.OrdinalIgnoreCase))
-                    normal.Activate();
-            }
-            catch (Win32Exception) when (!string.Equals(Desktop.InputName(), name,
-                StringComparison.OrdinalIgnoreCase)) { }
+            if (string.Equals(Desktop.InputName(), name, StringComparison.OrdinalIgnoreCase))
+                normal.Activate();
         }
         return failed ? 1 : 0;
     }
