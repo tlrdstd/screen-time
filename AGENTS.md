@@ -32,9 +32,8 @@ Before committing, check every new or changed file for this information.
   no anti-tamper safeguards.
 - Locking a few seconds late is fine; don't optimize around or past that
   delay (owner decision).
-- Remove one-time upgrade steps (such as the service reapplying install-folder
-  permissions for older installs) in the next cleanup pull request after every
-  computer has updated past them.
+- Remove one-time upgrade steps (such as migrating older installs) in the next
+  cleanup pull request after every computer has updated past them.
 - Verify each new test fails before the fix. Back claims with raw evidence such
   as test output, log lines or screenshots; keep real ones out of the
   repository (see above).
@@ -42,3 +41,16 @@ Before committing, check every new or changed file for this information.
   stacking workarounds.
 - Keep on-screen text minimal. Keep documentation concise and current: describe
   the design as built and only the reasoning that still matters.
+
+## Owner decisions
+
+- Users get read and execute on the whole install folder; only `data` is
+  protected. Updates download under the install folder.
+- One PowerShell: scripts target the built-in Windows PowerShell 5.1.
+- Home Assistant scripts are the only control path; no MQTT buttons or numbers
+  for approve, deny, lock or grant.
+- The lock screen runs as the child, like the tray. Closing it in Task Manager
+  is acceptable; the service relaunches it.
+- Lock-screen requests are cancelled when the screen unlocks.
+- No audio muting.
+- Keep the administrator-token check and the service-launched tray.
