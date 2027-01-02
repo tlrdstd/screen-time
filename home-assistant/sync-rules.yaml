@@ -46,4 +46,4 @@ actions:
           {%- set ns.week = dict(ns.week, **{day: b.items}) -%}
         {%- endfor -%}
         {{ {'dailyMinutes': minutes, 'week': ns.week} | to_json }}
-mode: single
+mode: restart
