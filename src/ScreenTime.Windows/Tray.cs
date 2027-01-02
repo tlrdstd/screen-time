@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 namespace ScreenTime;
 
-// The child's tray icon, status panel and low-time warnings. Runs as the signed-in child.
+// The child's tray icon, status panel and countdown. Runs as the signed-in child.
 internal static class Tray
 {
     internal static int Run(string pipeName)
@@ -37,10 +37,10 @@ internal static class Tray
         private readonly NotifyIcon icon = new() { Text = "Screen Time" };
         private readonly Icon normal, low;
         private readonly StatusPanel panel = new();
-        private readonly WarningPopup warning = new();
+        private readonly CountdownPopup countdown = new();
         private readonly System.Windows.Forms.Timer timer = new() { Interval = 250 };
         private TrayStatus? status;
-        private int? previousLeft;
+        private int previousStage;
         private uint foregroundId;
         private string? foreground, reportedApp;
 
@@ -51,9 +51,13 @@ internal static class Tray
             normal = DrawIcon(light ? Color.FromArgb(32, 32, 32) : Color.White);
             low = DrawIcon(Color.FromArgb(255, 140, 0));
             icon.Icon = normal;
-            icon.MouseClick += (_, _) => panel.Toggle();
+            icon.MouseClick += (_, _) =>
+            {
+                countdown.Hide();
+                panel.Toggle();
+            };
             panel.Request.Ask += Ask;
-            warning.Request.Ask += Ask;
+            countdown.Request.Ask += Ask;
             SystemEvents.UserPreferenceChanged += ThemeChanged;
             timer.Tick += Tick;
             timer.Start();
@@ -62,14 +66,16 @@ internal static class Tray
         private void ThemeChanged(object? sender, UserPreferenceChangedEventArgs e)
         {
             panel.ApplyTheme();
-            warning.ApplyTheme();
+            countdown.ApplyTheme();
         }
 
         private void Ask(int minutes, string reason)
         {
             if (status?.CanRequest == true)
+            {
                 channel.Send(new(minutes, reason));
-            Refresh();
+                countdown.Hide();
+            }
         }
 
         private void Tick(object? sender, EventArgs args)
@@ -89,15 +95,6 @@ internal static class Tray
                 if (next is null)
                     return;
                 status = next;
-                if (TrayStatus.Warning(previousLeft, next) is not null)
-                {
-                    try { warning.ShowWarning(next); }
-                    catch (Exception e) when (e is not OutOfMemoryException)
-                    {
-                        Program.Log($"Could not show the low-time warning: {e}");
-                    }
-                }
-                previousLeft = next.LeftMinutes;
                 Refresh();
             }
             catch (Exception e) when (e is IOException or JsonException or InvalidDataException or ObjectDisposedException)
@@ -133,10 +130,14 @@ internal static class Tray
                 return;
             var tip = status.Tooltip;
             icon.Text = tip.Length > 127 ? tip[..127] : tip;
-            icon.Icon = status.LeftMinutes <= 10 ? low : normal;
+            var stage = status.CountdownStage;
+            icon.Icon = stage > 0 ? low : normal;
             icon.Visible = true;
             panel.Show(status);
-            warning.Show(status);
+            countdown.ShowStatus(status);
+            if (stage > previousStage && !panel.Visible && !countdown.Visible)
+                countdown.ShowCountdown();
+            previousStage = stage;
         }
 
         protected override void ExitThreadCore()
@@ -153,7 +154,7 @@ internal static class Tray
                 timer.Dispose();
                 icon.Dispose();
                 panel.Dispose();
-                warning.Dispose();
+                countdown.Dispose();
                 normal.Dispose();
                 low.Dispose();
             }
@@ -273,6 +274,7 @@ internal static class Tray
 
         internal StatusPanel()
         {
+            left.AccessibleName = "Time left";
             left.Margin = new Padding(0, 4, 0, 8);
             Body.Controls.AddRange([child, left, used, until, Request]);
             Deactivate += (_, _) =>
@@ -301,13 +303,12 @@ internal static class Tray
         {
             child.Text = status.Child;
             left.Text = status.Locked ? "Time's up" :
-                status is { DailyLeftMinutes: not null, LeftMinutes: { } minutes } ?
-                    $"{TrayStatus.Duration(minutes)} left" : "No daily limit";
+                status is { DailyLeftMinutes: not null, LeftSeconds: not null } ? status.Countdown : "No daily limit";
             used.Text = $"Used today: {TrayStatus.Duration(status.UsedMinutes)}";
             until.Text = status.AllowedUntil is { } end ? $"Allowed until {TrayStatus.Clock(end)}" : "";
             until.Visible = until.Text.Length > 0;
             Request.Show(status.Request, status.CanRequest);
-            var low = status.DailyLeftMinutes is not null && status.LeftMinutes <= 10 ? "warn" : null;
+            var low = status.CountdownStage > 0 ? "warn" : null;
             if (!Equals(left.Tag, low))
             {
                 left.Tag = low;
@@ -318,16 +319,15 @@ internal static class Tray
         }
     }
 
-    private sealed class WarningPopup : Popup
+    private sealed class CountdownPopup : Popup
     {
-        private readonly Label title = Theme.Label(18, FontStyle.Bold, "warn", display: true);
-        private readonly System.Windows.Forms.Timer hide = new() { Interval = 1000 };
-        private DateTime shownAt;
+        private readonly Label title = Theme.Label(24, FontStyle.Bold, "warn", display: true);
         internal RequestArea Request { get; } = new();
 
-        internal WarningPopup()
+        internal CountdownPopup()
         {
             TopMost = false;
+            title.AccessibleName = "Time left";
             Request.Reason.MouseDown += (_, _) =>
             {
                 Activate();
@@ -337,12 +337,6 @@ internal static class Tray
             dismiss.Margin = new Padding(0, 8, 0, 0);
             dismiss.Click += (_, _) => Hide();
             Body.Controls.AddRange([title, Request, dismiss]);
-            hide.Tick += (_, _) =>
-            {
-                if (DateTime.UtcNow - shownAt > TimeSpan.FromSeconds(15) && !ContainsFocus &&
-                    !Bounds.Contains(Cursor.Position))
-                    Hide();
-            };
             ApplyTheme();
         }
 
@@ -355,51 +349,36 @@ internal static class Tray
             const int WM_MOUSEACTIVATE = 0x21, MA_ACTIVATE = 1, MA_NOACTIVATE = 3;
             if (m.Msg == WM_MOUSEACTIVATE)
             {
-                var box = Request.Reason.RectangleToScreen(Request.Reason.ClientRectangle);
-                m.Result = box.Contains(Cursor.Position) ? MA_ACTIVATE : MA_NOACTIVATE;
+                m.Result = Request.Reason.Parent is { } input &&
+                    input.RectangleToScreen(input.ClientRectangle).Contains(Cursor.Position) ? MA_ACTIVATE : MA_NOACTIVATE;
                 return;
             }
             base.WndProc(ref m);
         }
 
-        internal void ShowWarning(TrayStatus status)
+        internal void ShowCountdown()
         {
-            var minutes = status.LeftMinutes!.Value;
             Request.Since = DateTimeOffset.UtcNow;
-            title.Text = minutes == 1 ? "1 minute left" : $"{minutes} minutes left";
-            shownAt = DateTime.UtcNow;
-            PlaceNearTray();
             Show();
             PlaceNearTray();
             // HWND_TOPMOST, without moving, resizing or activating; SWP_SHOWWINDOW makes sure it is visible.
             SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040);
-            hide.Start();
         }
 
-        internal void Show(TrayStatus status)
+        internal void ShowStatus(TrayStatus status)
         {
-            Request.Show(status.Request, status.CanRequest);
-            if (status.Locked)
+            if (status.CountdownStage == 0)
+            {
                 Hide();
+                return;
+            }
+            title.Text = status.Countdown;
+            Request.Show(status.Request, status.CanRequest);
             if (Visible)
                 PlaceNearTray();
         }
 
         [DllImport("user32", SetLastError = true)]
         private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
-
-        protected override void OnVisibleChanged(EventArgs e)
-        {
-            if (!Visible)
-                hide.Stop();
-            base.OnVisibleChanged(e);
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-                hide.Dispose();
-            base.Dispose(disposing);
-        }
     }
 }

@@ -13,9 +13,10 @@ enforcement continues after a restart or while the broker is offline. Until it
 receives valid rules, it does not lock. Daily usage resets at local midnight.
 For Home Assistant schedules that span midnight, use one block on each day.
 
-While signed in, the child sees the time left and when the allowed hours end in
-the tray. From the tray panel, the warning popups 10, 5 and 1 minutes before
-the screen locks, or the "time's up" screen, the child can request 15, 30 or 60
+While signed in, the child sees a live countdown and when allowed hours end in
+the tray. A countdown popup appears at 15 and 2 minutes remaining on limited
+days, without taking focus. It closes on dismissal or when a request is sent.
+From either tray panel or the "time's up" screen, the child can request 15, 30 or 60
 more minutes with an optional reason. Only one request can be pending; it
 expires after 60 minutes and cannot be sent while the broker is unreachable.
 Unlocking cancels a request sent from the lock screen. A parent can approve the
@@ -187,8 +188,9 @@ console, not Remote Desktop. Start with a short daily limit and two displays.
    account.
 6. With more than 10 minutes left, the tray tooltip and panel work. A request
    shows "Waiting for approval" and any reason on both child screens while
-   pending. The 10, 5 and 1 minute warnings appear without taking focus,
-   hide after about 15 seconds, and can send a request.
+   pending. The countdown appears without taking focus at 15 minutes. Dismiss
+   it or send a request and confirm it reappears at two minutes, even if the
+   request is still pending. It does not appear automatically on unlimited days.
 
 ### Recovery
 
