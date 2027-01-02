@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
@@ -22,8 +23,6 @@ internal sealed class Helper : IDisposable
 
     internal uint Session { get; }
     internal bool Ready => ready;
-    internal DateTime Started { get; } = DateTime.UtcNow;
-    internal bool Exited => ExitCode is not null;
     internal uint? ExitCode => Sessions.GetExitCodeProcess(process, out var code) && code != StillActive ? code : null;
     internal bool Failed => !Releasing && exchange.IsCompleted;
     internal bool Releasing { get; private set; }
@@ -127,4 +126,60 @@ internal sealed class Helper : IDisposable
         process.Dispose();
         stopping.Dispose();
     }
+}
+
+// Keeps one tray or lock screen running in the given session. After an unexpected exit or a failed launch it
+// waits 5 s, and it logs at most once every 10 minutes.
+internal sealed class Supervisor(SecurityIdentifier child, bool tray) : IDisposable
+{
+    private readonly string kind = tray ? "tray" : "lock screen";
+    private double launchAfter;
+    private DateTime logAfter;
+
+    internal Helper? Current { get; private set; }
+
+    // Returns the running helper, or null while none can take status or requests. A different or null session
+    // stops it; a new one starts only when launch is true.
+    internal Helper? Keep(uint? session, double clock, CancellationToken token, bool launch = true)
+    {
+        if (Current is { } helper)
+        {
+            if (!helper.Releasing && (helper.Failed || helper.ExitCode is not null))
+            {
+                Warn($"The {kind} stopped unexpectedly (exit code {helper.ExitCode?.ToString() ?? "none"}).");
+                launchAfter = clock + 5;
+            }
+            if (session != helper.Session || helper.Failed)
+                helper.Release();
+            if (helper.ExitCode is not null)
+            {
+                helper.Dispose();
+                Current = null;
+            }
+        }
+        if (launch && session is { } target && Current is null && clock >= launchAfter)
+        {
+            try
+            {
+                Current = new Helper(target, token, child, tray);
+            }
+            catch (Exception e) when (e is Win32Exception or IOException or ArgumentException or
+                UnauthorizedAccessException)
+            {
+                Warn($"Could not launch the {kind}: {e.Message}");
+                launchAfter = clock + 5;
+            }
+        }
+        return Current is { Releasing: false } running ? running : null;
+    }
+
+    private void Warn(string message)
+    {
+        if (DateTime.UtcNow < logAfter)
+            return;
+        Program.Log(message);
+        logAfter = DateTime.UtcNow.AddMinutes(10);
+    }
+
+    public void Dispose() => Current?.Dispose();
 }

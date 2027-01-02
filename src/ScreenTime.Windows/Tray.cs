@@ -1,7 +1,6 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
-using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows.Forms;
@@ -16,16 +15,11 @@ internal static class Tray
     {
         try
         {
-            // Ask only for the access the service's pipe rule grants the child.
-            using var pipe = new NamedPipeClientStream(".", pipeName,
-                PipeAccessRights.ReadData | PipeAccessRights.WriteData | PipeAccessRights.Synchronize,
-                PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Identification,
-                HandleInheritability.None);
-            pipe.Connect(5000);
+            using var channel = new HelperChannel<TrayStatus>(pipeName);
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            using var app = new TrayApp(pipe);
+            using var app = new TrayApp(channel);
             Application.Run(app);
             return 0;
         }
@@ -38,23 +32,18 @@ internal static class Tray
 
     private sealed class TrayApp : ApplicationContext
     {
-        private readonly StreamReader reader;
-        private readonly StreamWriter writer;
+        private readonly HelperChannel<TrayStatus> channel;
         private readonly NotifyIcon icon = new() { Text = "Screen Time" };
         private readonly Icon normal, low;
         private readonly StatusPanel panel = new();
         private readonly WarningPopup warning = new();
         private readonly System.Windows.Forms.Timer timer = new() { Interval = 250 };
-        private Task<string?> read;
-        private Task? write;
         private TrayStatus? status;
         private int? sending, previousLeft;
 
-        internal TrayApp(Stream pipe)
+        internal TrayApp(HelperChannel<TrayStatus> channel)
         {
-            reader = new StreamReader(pipe, leaveOpen: true);
-            writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
-            read = reader.ReadLineAsync();
+            this.channel = channel;
             var light = Theme.Read("SystemUsesLightTheme");
             normal = DrawIcon(light ? Color.FromArgb(32, 32, 32) : Color.White);
             low = DrawIcon(Color.FromArgb(255, 140, 0));
@@ -75,11 +64,10 @@ internal static class Tray
 
         private void Ask(int minutes, string reason)
         {
-            if (sending is not null || write is not null || status?.CanRequest != true)
+            if (sending is not null || channel.Busy || status?.CanRequest != true)
                 return;
             sending = minutes;
-            write = writer.WriteLineAsync(JsonSerializer.Serialize(new HelperMessage(Minutes: minutes, Reason: reason),
-                Messages.Json));
+            channel.Send(new(Minutes: minutes, Reason: reason));
             Refresh();
         }
 
@@ -87,21 +75,13 @@ internal static class Tray
         {
             try
             {
-                if (write?.IsCompleted == true)
-                {
-                    write.GetAwaiter().GetResult();
-                    write = null;
-                }
-                if (!read.IsCompleted)
-                    return;
-                if (read.GetAwaiter().GetResult() is not { } line)
+                if (!channel.Poll(out var next))
                 {
                     ExitThread();
                     return;
                 }
-                read = reader.ReadLineAsync();
-                var next = JsonSerializer.Deserialize<TrayStatus>(line, Messages.Json) ??
-                    throw new InvalidDataException("Missing tray status.");
+                if (next is null)
+                    return;
                 if (next.RequestAcknowledgements != status?.RequestAcknowledgements)
                     sending = null;
                 status = next;
@@ -152,8 +132,6 @@ internal static class Tray
                 warning.Dispose();
                 normal.Dispose();
                 low.Dispose();
-                reader.Dispose();
-                writer.Dispose();
             }
             base.Dispose(disposing);
         }
