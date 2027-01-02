@@ -79,9 +79,7 @@ framework-dependent; it does not bundle a runtime.
    the helper entity identifiers and topic's `child-pc` with your own. This
    automation uses `schedule.get_schedule` and sends the entire week, not just
    today's on/off state. Run its actions to publish immediately, or wait for its
-   next refresh. Update every computer before changing an existing rules
-   automation to this version; older versions ignore the new rules and keep
-   their saved copy. Keep the rules message retained; do not retain commands,
+   next refresh. Keep the rules message retained; do not retain commands,
    requests, or decisions.
 4. Install the shared [package](home-assistant/packages/screen_time.yaml).
    In `/config/configuration.yaml`, add (once):
@@ -125,8 +123,7 @@ only the first decision for a request and reports it in its
 `screen-time/<deviceId>/event` messages, for example "Example Parent approved
 30 min for Example Child (requested 60 min at 6:40 PM, 'Zoom call')". Requests,
 and requests that expired or were closed by extra time, a lock or the schedule,
-are recorded from the same messages. When upgrading, update every computer
-before the package, or approvals are logged as "Someone". All entries are
+are recorded from the same messages. All entries are
 attributed to the child's **Screen locked** sensor, so the dashboard's
 **Activity** card, which shows only that sensor, lists these entries alongside
 lock and unlock history. The dashboard also graphs time used over 7 days and

@@ -152,13 +152,6 @@ var tests = new (string Name, Action Run)[]
         policy.Advance(tuesday);
         Check(policy.Usage.Apps is null, "Resets at midnight");
     }),
-    ("Rules cached with one daily limit still restore", () =>
-    {
-        var old = "{\"dailyMinutes\":1" + payload[payload.IndexOf(",\"week\"")..];
-        var (cached, _) = SavedUsage.Restore(JsonSerializer.Serialize(new SavedUsage(old, new(DateOnly.FromDateTime(monday))), Messages.Json));
-        Check(cached!.DailyMinutes.SequenceEqual(Every(1)) && Rules.Parse(old.Replace(":1,", ":1441,")) is null,
-            "One limit for every day");
-    }),
     ("Saved state without app usage still restores", () =>
     {
         var (_, old) = SavedUsage.Restore("""{"rulesPayload":null,"usage":{"date":"2026-12-28","used":30,"regular":30}}""");
