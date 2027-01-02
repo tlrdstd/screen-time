@@ -29,7 +29,14 @@ internal sealed class HelperChannel<TStatus> : IDisposable where TStatus : class
     internal void Send(HelperMessage message)
     {
         var line = JsonSerializer.Serialize(message, Messages.Json);
-        write = write is null ? writer.WriteLineAsync(line) : write.ContinueWith(_ => writer.WriteLineAsync(line)).Unwrap();
+        write = WriteAfter(write, line);
+    }
+
+    private async Task WriteAfter(Task? previous, string line)
+    {
+        if (previous is not null)
+            await previous.ConfigureAwait(false);
+        await writer.WriteLineAsync(line).ConfigureAwait(false);
     }
 
     // Returns false once the service closes the pipe. Status is null when nothing new has arrived.

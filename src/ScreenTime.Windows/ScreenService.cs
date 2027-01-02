@@ -74,7 +74,7 @@ internal sealed class ScreenService : ServiceBase
         using var screen = new Supervisor(child, tray: false);
         using var trayApp = new Supervisor(child, tray: true);
         TimeRequest? pending = null;
-        var pendingWhileLocked = false;
+        var pendingFromLockScreen = false;
         RequestResult? result = null;
         UsageSample previous = default;
 
@@ -89,7 +89,7 @@ internal sealed class ScreenService : ServiceBase
         }
 
         // Requests come from the lock screen or the tray; only one can be pending.
-        async Task RequestTime(HelperMessage asked, bool locked)
+        async Task RequestTime(HelperMessage asked, bool fromLockScreen)
         {
             if (pending is not null || policy.Rules is null)
                 return;
@@ -97,7 +97,7 @@ internal sealed class ScreenService : ServiceBase
             if (await broker.Request(request, token))
             {
                 pending = request;
-                pendingWhileLocked = locked;
+                pendingFromLockScreen = fromLockScreen;
                 broker.Event(RequestEvent.For("requested", request, request.Requested));
             }
             else
@@ -191,29 +191,29 @@ internal sealed class ScreenService : ServiceBase
                 }
 
                 var shouldLock = policy.ShouldLock(wall);
-                var requestState = new RequestState(pending?.Minutes, result, broker.Available);
-                if (screen.Keep(shouldLock ? session : null, clock, token) is { } helper)
-                {
-                    if (helper.TakeRequest() is { } asked)
-                        await RequestTime(asked, true);
-                    helper.SetStatus(new ScreenStatus(policy.NextUnlock(wall), requestState,
-                        pending is null && broker.Available));
-                }
+                var helper = screen.Keep(shouldLock ? session : null, clock, token);
+                if (helper?.TakeRequest() is { } screenRequest)
+                    await RequestTime(screenRequest, fromLockScreen: true);
                 // The tray runs for the whole child session, including while Windows or the lock screen is showing.
-                if (trayApp.Keep(session ?? trayApp.Current?.Session, clock, token, launch: session is not null) is { } tray)
+                var tray = trayApp.Keep(session ?? trayApp.Current?.Session, clock, token, launch: session is not null);
+                if (tray?.TakeRequest() is { } trayRequest)
+                    await RequestTime(trayRequest, fromLockScreen: false);
+                // A lock screen request is moot once the screen unlocks; a tray request stays pending.
+                if (!shouldLock && pending is not null && pendingFromLockScreen)
+                    Resolve("cancelled");
+
+                var requestState = new RequestState(pending?.Minutes, result, broker.Available);
+                var canRequest = requestState.Pending is null && requestState.Available;
+                helper?.SetStatus(new ScreenStatus(policy.NextUnlock(wall), requestState, canRequest));
+                if (tray is not null)
                 {
-                    if (tray.TakeRequest() is { } asked)
-                        await RequestTime(asked, shouldLock);
                     var left = policy.SecondsLeft(wall);
                     tray.SetStatus(new TrayStatus(config.Child, (int)(policy.Usage.Used / 60),
                         policy.DailyUnlimited ? null : (int)Math.Ceiling(policy.Remaining / 60),
                         left is { } seconds ? (int)Math.Ceiling(seconds / 60) : null,
                         shouldLock ? null : policy.Rules?.AllowedUntil(wall), shouldLock, requestState,
-                        pending is null && broker.Available && policy.Rules is not null));
+                        canRequest && policy.Rules is not null));
                 }
-                // A lock screen request is moot once the screen unlocks; a tray request stays pending.
-                if (!shouldLock && pending is not null && pendingWhileLocked)
-                    Resolve("cancelled");
                 previous = shouldLock || screen.Current is not null ? sample with { Session = null } : sample;
                 // Locked means the service is enforcing a lock on the child's active session.
                 broker.SetState(policy.Usage.Used, policy.Remaining, shouldLock && session is not null, pending);

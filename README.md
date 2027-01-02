@@ -32,7 +32,8 @@ hours, whichever comes first), a small popup near the tray offers the same
 request buttons. Only one request can be pending; approval adds extra time.
 
 The "time's up" screen shows a countdown to the next scheduled unlock and the
-same request buttons and optional reason as the tray.
+same request buttons and optional reason as the tray. Unlocking cancels a
+pending request from the lock screen, but not one from the tray.
 
 The tray and the "time's up" screen run as the child, not as SYSTEM, and the
 service restarts either within about 5 seconds if it exits. The "time's up"
