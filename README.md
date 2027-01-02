@@ -161,16 +161,15 @@ console, not Remote Desktop. Start with a short daily limit and two displays
 visible to Windows.
 
 1. Use the test child until the limit is reached. Confirm the separate
-   desktop covers both displays, shows the next appropriate unlock, and mutes
-   playing audio without signing the child out.
+   desktop covers both displays, and shows the next appropriate unlock without
+   signing the child out.
 2. Use `Ctrl+Alt+Delete`. Confirm the Windows secure screen is usable. Select
    Task Manager and verify the helper returns to "time's up" when Windows
    exposes the normal child desktop again.
 3. Request 15, 30, or 60 minutes. Confirm the screen shows the requested
    duration and disables the buttons while waiting. Expand the phone
    notification and deny one request; confirm the child stays
-   locked. Approve a new request and confirm the normal desktop and prior audio
-   mute state return promptly (target: about one second after Windows receives
+   locked. Approve a new request and confirm the normal desktop returns promptly (target: about one second after Windows receives
    the decision).
    Request 60 minutes, approve 30 from the phone or dashboard, and confirm
    30 minutes are granted, the notification clears on every phone, and the

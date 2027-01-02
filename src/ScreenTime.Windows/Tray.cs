@@ -300,11 +300,6 @@ internal static class Tray
                         box.BackColor = theme.Surface;
                         box.ForeColor = theme.Text;
                         break;
-                    case ReasonFrame frame:
-                        frame.BackColor = theme.Surface;
-                        frame.Border = theme.Subtle;
-                        frame.Invalidate();
-                        break;
                     default:
                         control.BackColor = theme.Back;
                         control.ForeColor = ColorFor(control, theme);
@@ -329,46 +324,14 @@ internal static class Tray
         private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
     }
 
-    // A padded, rounded frame around the borderless reason box.
-    private sealed class ReasonFrame : Panel
-    {
-        internal Color Border;
-
-        internal ReasonFrame(TextBox box)
-        {
-            Padding = new Padding(10, 7, 10, 7);
-            Margin = new Padding(0, 6, 0, 4);
-            Width = 300;
-            Height = box.PreferredHeight + Padding.Vertical;
-            box.BorderStyle = BorderStyle.None;
-            box.Dock = DockStyle.Fill;
-            Controls.Add(box);
-            DoubleBuffered = true;
-            ResizeRedraw = true;
-            Click += (_, _) => box.Focus();
-        }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            base.OnPaint(e);
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var pen = new Pen(Border);
-            using var path = new GraphicsPath();
-            var r = new Rectangle(0, 0, Width - 1, Height - 1);
-            const int d = 8;
-            path.AddArc(r.X, r.Y, d, d, 180, 90);
-            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
-            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
-            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
-            path.CloseFigure();
-            e.Graphics.DrawPath(pen, path);
-        }
-    }
-
     // Reason box, one-click minute buttons and request status, shared by the panel and the warning.
     private sealed class RequestArea : TableLayoutPanel
     {
-        internal readonly TextBox Reason = new() { PlaceholderText = "Reason (optional)", MaxLength = 100 };
+        internal readonly TextBox Reason = new()
+        {
+            PlaceholderText = "Reason (optional)", MaxLength = 100, Width = 300, BorderStyle = BorderStyle.FixedSingle,
+            Margin = new Padding(0, 6, 0, 4)
+        };
         private readonly FlowLayoutPanel choices = new() { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         private readonly Label status = Text(10, subtle: true);
         private string? hiddenResult;
@@ -383,7 +346,7 @@ internal static class Tray
             status.MaximumSize = new Size(300, 0);
             Controls.Add(Text(11, FontStyle.Bold));
             Controls[0].Text = "Request more time";
-            Controls.Add(new ReasonFrame(Reason));
+            Controls.Add(Reason);
             foreach (var minutes in new[] { 15, 30, 60 })
             {
                 var button = Popup.Flat(new Button { Text = $"{minutes} min", Tag = "accent" });
