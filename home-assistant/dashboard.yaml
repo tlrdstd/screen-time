@@ -164,6 +164,16 @@ views:
             entities:
               - entity: sensor.screen_time_child_pc_used
                 name: Used
+          - type: statistics-graph
+            title: Time used per day
+            chart_type: bar
+            period: day
+            stat_types: [change]
+            days_to_show: 7
+            grid_options: { columns: 12 }
+            entities:
+              - entity: sensor.screen_time_child_pc_used
+                name: Used
           - type: logbook
             title: Activity
             hours_to_show: 72
