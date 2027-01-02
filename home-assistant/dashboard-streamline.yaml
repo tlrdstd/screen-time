@@ -21,6 +21,7 @@ streamline_templates:
             - type: tile
               entity: sensor.screen_time_[[entity]]_remaining
               name: Remaining
+              state_content: daily_allowance
             - type: tile
               entity: binary_sensor.screen_time_[[entity]]_locked
               name: Locked

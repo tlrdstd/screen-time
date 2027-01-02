@@ -7,7 +7,8 @@ desktop without signing out the child. Administrator sessions, other accounts,
 and Remote Desktop sessions are outside enforcement.
 
 The weekly schedule and each weekday's minute limit come from Home Assistant
-(1440 minutes means unlimited). A valid copy of
+(1440 minutes means unlimited; the dashboard then shows **Unlimited** for
+Remaining, whose `daily_allowance` attribute is set). A valid copy of
 the rules, today's usage, and overrides are saved on the computer so enforcement
 can continue after restart or while the broker is offline. Until the computer
 receives valid rules, it does not lock. Daily usage resets at local midnight.
