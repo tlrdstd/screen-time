@@ -84,23 +84,16 @@ public static class Messages
         return text.Length == 0 ? null : text.Length > 100 ? text[..100].TrimEnd() : text;
     }
 
+    private sealed record DecisionPayload(Guid? Id, bool? Approved, int? Minutes);
+
     public static Decision? ReadDecision(string payload, TimeRequest? pending, DateTimeOffset now)
     {
-        if (pending is null || now >= pending.Expires)
-            return null;
-        using var doc = JsonDocument.Parse(payload);
-        var root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object ||
-            !root.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String ||
-            !id.TryGetGuid(out var requestId) || requestId != pending.Id ||
-            !root.TryGetProperty("approved", out var approved) ||
-            approved.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        if (pending is null || now >= pending.Expires ||
+            JsonSerializer.Deserialize<DecisionPayload>(payload, Json) is not { Id: { } id, Approved: { } approved } decision ||
+            id != pending.Id)
             return null;
         // An approval may grant a different amount than requested; without minutes it grants the request.
-        var minutes = pending.Minutes;
-        if (approved.GetBoolean() && root.TryGetProperty("minutes", out var amount) &&
-            (amount.ValueKind != JsonValueKind.Number || !amount.TryGetInt32(out minutes) || minutes is < 1 or > MaxGrantMinutes))
-            return null;
-        return new(requestId, approved.GetBoolean(), minutes);
+        var minutes = approved ? decision.Minutes ?? pending.Minutes : pending.Minutes;
+        return minutes is < 1 or > MaxGrantMinutes ? null : new(id, approved, minutes);
     }
 }

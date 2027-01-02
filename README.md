@@ -11,9 +11,6 @@ the rules, today's usage, and overrides are saved on the computer so enforcement
 can continue after restart or while the broker is offline. Until the computer
 receives valid rules, it does not lock. Daily usage resets at local midnight.
 For Home Assistant schedules that span midnight, use one block on each day.
-When the clock moves forward for daylight saving time, a block entirely in the
-skipped hour does not open; a block that continues past the jump opens at the
-first reachable local time.
 Extra time is an active-use allowance: it unlocks immediately, can be used
 outside the schedule, and expires at midnight. **Lock now** ends the day's
 screen time: it uses up the rest of the daily limit and clears any unused extra
