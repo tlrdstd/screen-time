@@ -2,7 +2,7 @@ using System.Text.Json;
 using ScreenTime;
 
 const string payload = """
-    {"dailyMinutes":1,"week":{
+    {"dailyMinutes":{"monday":1,"tuesday":1,"wednesday":1,"thursday":1,"friday":1,"saturday":1,"sunday":1},"week":{
       "monday":[{"from":"08:00:00","to":"09:00:00"},{"from":"15:00:00","to":"17:00:00"},
                 {"from":"23:00:00","to":"23:59:59.999999"}],
       "tuesday":[{"from":"00:00:00","to":"23:59:59.999999"}],
@@ -11,6 +11,7 @@ const string payload = """
 var monday = new DateTime(2026, 12, 28, 8, 0, 0);
 var tuesday = monday.Date.AddDays(1);
 var rules = Rules.Parse(payload)!;
+Dictionary<DayOfWeek, int> Every(int minutes) => Enum.GetValues<DayOfWeek>().ToDictionary(d => d, _ => minutes);
 Policy Start() => new(rules, new(DateOnly.FromDateTime(monday)));
 
 var tests = new (string Name, Action Run)[]
@@ -45,8 +46,28 @@ var tests = new (string Name, Action Run)[]
         policy = new(cached, restored.Usage);
         Check(policy.ShouldLock(monday) && policy.Usage.Used == 60, "Exhaustion survives offline restart");
         Check(policy.NextUnlock(monday) == tuesday, "Another block today does not reset time");
-        Check(cached is { DailyMinutes: 1 } && !cached.Allows(monday.AddHours(1)) &&
+        Check(cached?.DailyMinutes.SequenceEqual(Every(1)) == true && !cached.Allows(monday.AddHours(1)) &&
             cached.Allows(monday.AddHours(7)), "Cached schedule survives without the broker");
+    }),
+    ("Each weekday has its own limit", () =>
+    {
+        string Limits(int tuesdayMinutes) => payload
+            .Replace("\"tuesday\":1,", $"\"tuesday\":{tuesdayMinutes},").Replace("\"sunday\":1}", "\"sunday\":1440}");
+        var weekly = new Policy(Rules.Parse(Limits(2)), new(DateOnly.FromDateTime(monday)));
+        weekly.Count(monday, 60);
+        Check(weekly.ShouldLock(monday) && weekly.NextUnlock(monday) == tuesday, "Monday's limit");
+        weekly.Advance(tuesday);
+        Check(!weekly.ShouldLock(tuesday) && weekly.Remaining == 120 && !weekly.DailyUnlimited,
+            "Midnight starts the next day's limit");
+        weekly.Advance(monday.AddDays(6));
+        Check(weekly.DailyUnlimited, "1440 means unlimited on that day");
+
+        var skipped = new Policy(Rules.Parse(Limits(0).Replace("\"wednesday\":[]",
+            "\"wednesday\":[{\"from\":\"10:00:00\",\"to\":\"11:00:00\"}]")), new(DateOnly.FromDateTime(monday)));
+        skipped.Count(monday, 60);
+        Check(skipped.NextUnlock(monday) == tuesday.AddDays(1).AddHours(10), "A day without minutes stays locked");
+        Check(Rules.Parse(Limits(1441)) is null && Rules.Parse(Limits(1).Replace(",\"sunday\":1440", "")) is null,
+            "Reject out-of-range or missing days");
     }),
     ("An active session starts a fresh allowance at local midnight", () =>
     {
@@ -131,6 +152,13 @@ var tests = new (string Name, Action Run)[]
         policy.Advance(tuesday);
         Check(policy.Usage.Apps is null, "Resets at midnight");
     }),
+    ("Rules cached with one daily limit still restore", () =>
+    {
+        var old = "{\"dailyMinutes\":1" + payload[payload.IndexOf(",\"week\"")..];
+        var (cached, _) = SavedUsage.Restore(JsonSerializer.Serialize(new SavedUsage(old, new(DateOnly.FromDateTime(monday))), Messages.Json));
+        Check(cached!.DailyMinutes.SequenceEqual(Every(1)) && Rules.Parse(old.Replace(":1,", ":1441,")) is null,
+            "One limit for every day");
+    }),
     ("Saved state without app usage still restores", () =>
     {
         var (_, old) = SavedUsage.Restore("""{"rulesPayload":null,"usage":{"date":"2026-12-28","used":30,"regular":30}}""");
@@ -169,9 +197,9 @@ var tests = new (string Name, Action Run)[]
         Check(rules.AllowedUntil(monday.AddHours(2)) is null, "Outside allowed hours");
         var policy = Start();
         Check(policy.SecondsLeft(monday) == 60, "Daily limit first");
-        var unlimited = new Policy(rules with { DailyMinutes = 1440 }, new(DateOnly.FromDateTime(monday)));
+        var unlimited = new Policy(rules with { DailyMinutes = Every(1440) }, new(DateOnly.FromDateTime(monday)));
         Check(unlimited.DailyUnlimited && unlimited.SecondsLeft(monday.AddMinutes(30)) == 1800, "Schedule end first");
-        var always = new Policy(new(1440, Enum.GetValues<DayOfWeek>().ToDictionary(d => d,
+        var always = new Policy(new(Every(1440), Enum.GetValues<DayOfWeek>().ToDictionary(d => d,
             _ => new[] { new Window(TimeSpan.Zero, TimeSpan.FromDays(1)) })), new(DateOnly.FromDateTime(monday)));
         Check(always.SecondsLeft(monday) is null, "No upcoming lock");
         policy.Grant(15);

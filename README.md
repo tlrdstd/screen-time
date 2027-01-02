@@ -6,7 +6,8 @@ only while that account is active and unlocked. It shows a separate "time's up"
 desktop without signing out the child. Administrator sessions, other accounts,
 and Remote Desktop sessions are outside enforcement.
 
-The weekly schedule and daily limit come from Home Assistant. A valid copy of
+The weekly schedule and each weekday's minute limit come from Home Assistant
+(1440 minutes means unlimited). A valid copy of
 the rules, today's usage, and overrides are saved on the computer so enforcement
 can continue after restart or while the broker is offline. Until the computer
 receives valid rules, it does not lock. Daily usage resets at local midnight.
@@ -67,14 +68,19 @@ framework-dependent; it does not bundle a runtime.
    discovery configuration topics under `homeassistant/`. Home Assistant must
    have the complementary access.
 2. In [Helpers](http://homeassistant.local:8123/config/helpers), create a **Schedule** with allowed
-   weekly blocks and a **Number** helper for daily minutes (minimum `0`, maximum
-   `1440`, step `1`). Set the computer and Home Assistant to the same time zone.
+   weekly blocks and seven **Number** helpers for each weekday's minutes, named
+   for example "Child PC Monday minutes" so their entity IDs are
+   `input_number.child_pc_monday_minutes` through `..._sunday_minutes`
+   (minimum `0`, maximum `1440`, step `1`, display mode input field). Set the
+   computer and Home Assistant to the same time zone.
 3. In [Automations](http://homeassistant.local:8123/config/automation/dashboard), create an
    automation using [sync-rules.yaml](home-assistant/sync-rules.yaml). Replace
    the helper entity identifiers and topic's `child-pc` with your own. This
    automation uses `schedule.get_schedule` and sends the entire week, not just
    today's on/off state. Run its actions to publish immediately, or wait for its
-   next refresh. Keep the rules message retained; do not retain commands,
+   next refresh. Update every computer before changing an existing rules
+   automation to this version; older versions ignore the new rules and keep
+   their saved copy. Keep the rules message retained; do not retain commands,
    requests, or decisions.
 4. Install the shared [package](home-assistant/packages/screen_time.yaml).
    In `/config/configuration.yaml`, add (once):
@@ -96,7 +102,8 @@ framework-dependent; it does not bundle a runtime.
    page as `*.screen_time_<device>_*`, where `<device>` is the deviceId with `-`
    replaced by `_`. Create a dashboard with the URL
    `screen-time`, open its raw configuration editor, and paste
-   [dashboard.yaml](home-assistant/dashboard.yaml). Keep the usage sensor,
+   [dashboard.yaml](home-assistant/dashboard.yaml); its **Daily limits** card
+   edits each weekday's minutes. Keep the usage sensor,
    lock-state sensor and pending-request sensor in the Home Assistant recorder.
 
 ### Approvals and history
@@ -136,7 +143,7 @@ recorder:
 ### Adding another child
 
 For each additional computer: give it a unique `deviceId` and its own broker
-credential; create its **Schedule** and daily-minutes **Number** helpers and a
+credential; create its **Schedule** and seven weekday **Number** helpers and a
 copy of the rules automation with its helpers and topic; and copy the dashboard
 section, replacing the child's name, deviceId and entity IDs. The package is
 shared and needs no changes.
