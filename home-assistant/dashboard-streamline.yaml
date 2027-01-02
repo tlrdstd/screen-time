@@ -1,8 +1,11 @@
 # Optional Screen Time dashboard using Streamline Card (install it from the
-# Marketplace). It shows the same cards as dashboard.yaml from one template.
-# For each child, copy the section at the end and set its variables: name,
-# device (the deviceId), entity (the deviceId with - replaced by _) and helper
-# (the schedule and daily-limit helpers' name, usually the same as entity).
+# Marketplace). It shows the same cards as dashboard.yaml. The template holds
+# the controls. The charts and activity are plain cards in a second section
+# that spans two columns, so the charts sit side by side on wide screens and
+# stack on phones. For each child, copy both sections at the end, set the
+# template's variables (name, device (the deviceId), entity (the deviceId with
+# - replaced by _) and helper (the schedule and daily-limit helpers' name,
+# usually the same as entity)) and replace child_pc in the second section.
 streamline_templates:
   screen_time_child:
     card:
@@ -168,26 +171,6 @@ streamline_templates:
             {% else -%}
             No app time yet today.
             {% endfor %}
-        - type: history-graph
-          title: Time used, last 7 days
-          hours_to_show: 168
-          entities:
-            - entity: sensor.screen_time_[[entity]]_used
-              name: Used
-        - type: statistics-graph
-          title: Time used per day
-          chart_type: bar
-          period: day
-          stat_types: [change]
-          days_to_show: 7
-          entities:
-            - entity: sensor.screen_time_[[entity]]_used
-              name: Used
-        - type: logbook
-          title: Activity
-          hours_to_show: 72
-          target:
-            entity_id: binary_sensor.screen_time_[[entity]]_locked
 
 title: Screen Time
 views:
@@ -206,3 +189,27 @@ views:
               device: child-pc
               entity: child_pc
               helper: child_pc
+      - type: grid
+        column_span: 2
+        cards:
+          - type: history-graph
+            title: Time used, last 7 days
+            hours_to_show: 168
+            entities:
+              - entity: sensor.screen_time_child_pc_used
+                name: Used
+          - type: statistics-graph
+            title: Time used per day
+            chart_type: bar
+            period: day
+            stat_types: [change]
+            days_to_show: 7
+            entities:
+              - entity: sensor.screen_time_child_pc_used
+                name: Used
+          - type: logbook
+            title: Activity
+            hours_to_show: 72
+            grid_options: { columns: full }
+            target:
+              entity_id: binary_sensor.screen_time_child_pc_locked

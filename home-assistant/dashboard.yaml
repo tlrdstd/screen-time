@@ -1,7 +1,9 @@
 # Screen Time dashboard (sections view). Create a dashboard with the URL "screen-time",
-# open its raw configuration editor, and paste this file. For each child, copy the
-# section and replace "Example Child", child-pc (the deviceId) and child_pc (the
+# open its raw configuration editor, and paste this file. For each child, copy both
+# sections and replace "Example Child", child-pc (the deviceId) and child_pc (the
 # deviceId with - replaced by _, also used for the schedule and limit helpers).
+# The second section spans two columns so its charts sit side by side on wide
+# screens and stack on phones.
 title: Screen Time
 views:
   - title: Family
@@ -157,10 +159,12 @@ views:
               {% else -%}
               No app time yet today.
               {% endfor %}
+      - type: grid
+        column_span: 2
+        cards:
           - type: history-graph
             title: Time used, last 7 days
             hours_to_show: 168
-            grid_options: { columns: 12 }
             entities:
               - entity: sensor.screen_time_child_pc_used
                 name: Used
@@ -170,13 +174,12 @@ views:
             period: day
             stat_types: [change]
             days_to_show: 7
-            grid_options: { columns: 12 }
             entities:
               - entity: sensor.screen_time_child_pc_used
                 name: Used
           - type: logbook
             title: Activity
             hours_to_show: 72
-            grid_options: { columns: 12 }
+            grid_options: { columns: full }
             target:
               entity_id: binary_sensor.screen_time_child_pc_locked
