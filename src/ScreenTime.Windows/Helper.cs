@@ -28,27 +28,20 @@ internal sealed class Helper : IDisposable
     internal bool Failed => !Releasing && exchange.IsCompleted;
     internal bool Releasing { get; private set; }
 
-    // With a tray user, starts the child's tray and lets only that user and SYSTEM use the pipe;
-    // otherwise starts the SYSTEM lock screen.
-    internal Helper(uint session, CancellationToken token, SecurityIdentifier? trayUser = null)
+    // Starts the child's tray or lock screen as the child, and lets only the child and SYSTEM use the pipe.
+    internal Helper(uint session, CancellationToken token, SecurityIdentifier child, bool tray)
     {
         Session = session;
-        kind = trayUser is null ? "Lock screen" : "Tray";
+        kind = tray ? "Tray" : "Lock screen";
         var name = Guid.NewGuid().ToString("N");
-        if (trayUser is null)
-            pipe = new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-        else
-        {
-            var security = new PipeSecurity();
-            security.AddAccessRule(new(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
-                PipeAccessRights.FullControl, AccessControlType.Allow));
-            security.AddAccessRule(new(trayUser, PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize,
-                AccessControlType.Allow));
-            pipe = NamedPipeServerStreamAcl.Create(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous, 0, 0, security);
-        }
-        try { process = trayUser is null ? Sessions.StartHelper(session, name) : Sessions.StartTray(session, name); }
+        var security = new PipeSecurity();
+        security.AddAccessRule(new(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            PipeAccessRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new(child, PipeAccessRights.ReadWrite | PipeAccessRights.Synchronize,
+            AccessControlType.Allow));
+        pipe = NamedPipeServerStreamAcl.Create(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous, 0, 0, security);
+        try { process = Sessions.StartAsChild(session, tray ? "--tray" : "--helper", name); }
         catch
         {
             pipe.Dispose();

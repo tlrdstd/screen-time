@@ -41,11 +41,16 @@ internal static class Screen
         if (!Sessions.IsUnlockedConsole(session))
             return 1;
 
+        // A separate desktop has no taskbar, Start menu, Alt+Tab, Win+D or other windows. A plain topmost
+        // full-screen window can't block those without keyboard hooks.
         var name = $"ScreenTime-{pipeName}";
         using var normal = Desktop.OpenDefault();
         using var desktop = Desktop.Create(name);
-        using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        // Ask only for the access the service's pipe rule grants the child.
+        using var pipe = new NamedPipeClientStream(".", pipeName,
+            PipeAccessRights.ReadData | PipeAccessRights.WriteData | PipeAccessRights.Synchronize,
+            PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Identification,
+            HandleInheritability.None);
         pipe.Connect(5000);
         using var reader = new StreamReader(pipe, leaveOpen: true);
         using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
@@ -167,12 +172,11 @@ internal static class Screen
     private sealed class LockWindow : Form
     {
         private readonly Label reason = CreateLabel(22), schedule = CreateLabel(20), request = CreateLabel(18);
-        // An empty menu replaces the text box's default context menu; this UI runs as SYSTEM.
         private readonly TextBox note = new()
         {
             PlaceholderText = "Reason (optional)", MaxLength = 100, Width = 520, Anchor = AnchorStyles.None,
             Margin = new Padding(0, 14, 0, 6), BackColor = Color.FromArgb(40, 40, 40), ForeColor = Color.White,
-            BorderStyle = BorderStyle.FixedSingle, ContextMenuStrip = new ContextMenuStrip()
+            BorderStyle = BorderStyle.FixedSingle
         };
         private readonly FlowLayoutPanel buttons = new() { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.None };
         private readonly TableLayoutPanel layout = new() { AutoSize = true, ColumnCount = 1 };

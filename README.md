@@ -26,8 +26,14 @@ allowed hours end. Clicking it opens a small panel where the child can request
 15, 30 or 60 more minutes early, with an optional reason. At 10, 5 and 1
 minutes before the screen locks (from the daily limit or the end of the allowed
 hours, whichever comes first), a small popup near the tray offers the same
-request buttons. Only one request can be pending; approval adds extra time. The
-tray runs as the child, not as SYSTEM, and the service restarts it if it exits.
+request buttons. Only one request can be pending; approval adds extra time.
+
+The tray and the "time's up" screen run as the child, not as SYSTEM, and the
+service restarts either within about 5 seconds if it exits. The "time's up"
+screen uses its own Windows desktop, which has no taskbar, Start menu, Alt+Tab
+or Win+D, and no other windows to switch to; a plain full-screen window can't
+block those without keyboard hooks. The child can still end it from Task
+Manager; it returns within about 5 seconds.
 
 ## Build
 
@@ -164,8 +170,9 @@ visible to Windows.
    desktop covers both displays, and shows the next appropriate unlock without
    signing the child out.
 2. Use `Ctrl+Alt+Delete`. Confirm the Windows secure screen is usable. Select
-   Task Manager and verify the helper returns to "time's up" when Windows
-   exposes the normal child desktop again.
+   Task Manager and verify "time's up" returns when Windows shows the normal
+   desktop. End the lock screen process in Task Manager and confirm it returns
+   within about 5 seconds.
 3. Request 15, 30, or 60 minutes. Confirm the screen shows the requested
    duration and disables the buttons while waiting. Expand the phone
    notification and deny one request; confirm the child stays

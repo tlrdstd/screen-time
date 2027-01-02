@@ -30,11 +30,11 @@ internal static class Program
     {
         if (args is ["--tray", var trayPipe] && Guid.TryParseExact(trayPipe, "N", out _))
             return Tray.Run(trayPipe);
+        if (args is ["--helper", var pipe] && Guid.TryParseExact(pipe, "N", out _))
+            return Screen.Run(pipe);
         using var identity = WindowsIdentity.GetCurrent();
         if (!identity.IsSystem)
             return 1;
-        if (args is ["--helper", var pipe] && Guid.TryParseExact(pipe, "N", out _))
-            return Screen.Run(pipe);
         if (args.Length != 0)
             return 1;
         ServiceBase.Run(new ScreenService());
