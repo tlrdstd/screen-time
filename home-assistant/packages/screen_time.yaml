@@ -126,8 +126,8 @@ script:
           entity_id: "{{ locked }}"
 
 template:
-  # Counts each computer's requests and outcomes since Monday for the weekly summary. The
-  # state is the week's Monday; the first event of a new week starts fresh counts.
+  # Count events from the current local week. The state is that week's Monday;
+  # the first event from a new week starts fresh counts.
   - triggers:
       - trigger: mqtt
         topic: screen-time/+/event
@@ -137,7 +137,11 @@ template:
       week: "{{ (now().date() - timedelta(days=now().weekday())).isoformat() }}"
     conditions:
       - condition: template
-        value_template: "{{ info is mapping and info.type in ['requested', 'approved', 'denied', 'expired'] }}"
+        value_template: >-
+          {% set at = as_datetime(info.get('at'), none) if info is mapping else none %}
+          {% set local = at | as_local if at is not none else none %}
+          {{ local is not none and info.type in ['requested', 'approved', 'denied', 'expired']
+             and (local.date() - timedelta(days=local.weekday())).isoformat() == week }}
     sensor:
       - name: Screen time weekly requests
         unique_id: screen_time_weekly_requests
@@ -302,17 +306,20 @@ automation:
             {%- endmacro -%}
             {%- set ns = namespace(lines=[]) -%}
             {%- for device in devices -%}
-              {%- set used = usage.statistics.get('sensor.screen_time_' ~ device ~ '_used', [])
-                             | map(attribute='change') | select('number') | sum -%}
+              {%- set samples = usage.statistics.get('sensor.screen_time_' ~ device ~ '_used', [])
+                                | map(attribute='change') | select('number') | list -%}
+              {%- set used = samples | sum -%}
+              {%- set time = duration(used) ~ ', about ' ~ duration(used / (now().weekday() + 1)) ~ ' a day.'
+                             if samples else 'Usage data unavailable.' -%}
               {%- set c = counts.get(device, {}) -%}
               {%- set asked = c.requested | default(0) -%}
               {%- set approved = c.approved | default(0) -%}
-              {%- set requests = (asked ~ (' request: ' if asked == 1 else ' requests: ')
-                  ~ approved ~ ' approved' ~ ((' for ' ~ duration(c.approvedMinutes | default(0))) if approved)
-                  ~ ', ' ~ c.denied | default(0) ~ ' denied, ' ~ c.expired | default(0) ~ ' expired.')
-                  if asked else 'No requests.' -%}
+              {%- set requests = asked ~ (' new request.' if asked == 1 else ' new requests.')
+                                  if asked else 'No new requests.' -%}
+              {%- set outcomes = approved ~ ' approved' ~ ((' for ' ~ duration(c.approvedMinutes | default(0))) if approved)
+                  ~ ', ' ~ c.denied | default(0) ~ ' denied, ' ~ c.expired | default(0) ~ ' expired.' -%}
               {%- set ns.lines = ns.lines + [
                   (state_attr('sensor.screen_time_' ~ device ~ '_pending_request', 'child') or device) ~ ': '
-                  ~ duration(used) ~ ', about ' ~ duration(used / (now().weekday() + 1)) ~ ' a day. ' ~ requests] -%}
+                  ~ time ~ ' ' ~ requests ~ ' ' ~ outcomes] -%}
             {%- endfor -%}
             {{ ns.lines | join('\n') }}
