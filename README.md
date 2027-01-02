@@ -104,8 +104,8 @@ package scripts `script.screen_time_approve`, `script.screen_time_deny`,
 control a computer.
 
 The dashboard's **Activity** card lists requests, their outcomes, who acted,
-and lock history. The dashboard also graphs time used over 7 days and lists
-today's minutes per app.
+and lock history. The dashboard also graphs time used over 7 days, with a bar
+for each day's total, and lists today's minutes per app.
 
 Every Sunday at 8 PM, the **Screen time - weekly summary** automation sends the
 phones one line per child for the week since Monday, for example "Example
