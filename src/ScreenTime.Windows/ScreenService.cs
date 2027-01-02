@@ -16,13 +16,10 @@ internal sealed class ScreenService : ServiceBase
     private static readonly string StatePath = Path.Combine(DataDirectory, "state.json");
     private CancellationTokenSource? stopping;
     private Task? running;
-    private int transition;
 
     internal ScreenService()
     {
         ServiceName = Program.ServiceName;
-        CanHandleSessionChangeEvent = true;
-        CanHandlePowerEvent = true;
         CanShutdown = true;
     }
 
@@ -80,14 +77,7 @@ internal sealed class ScreenService : ServiceBase
         }
     }
 
-    protected override void OnSessionChange(SessionChangeDescription change) =>
-        Interlocked.Increment(ref transition);
-
-    protected override bool OnPowerEvent(PowerBroadcastStatus status)
-    {
-        Interlocked.Increment(ref transition);
-        return true;
-    }
+    private static double Clock() => Environment.TickCount64 / 1000d;
 
     protected override void OnShutdown() => OnStop();
 
@@ -134,7 +124,7 @@ internal sealed class ScreenService : ServiceBase
             if (pending is not null)
                 broker.Event(RequestEvent.For(type, pending, DateTimeOffset.UtcNow, minutes));
             pending = null;
-            statusUntil = Sessions.AwakeSeconds() + 120;
+            statusUntil = Clock() + 120;
         }
 
         // Requests come from the lock screen or the tray; only one can be pending.
@@ -154,7 +144,7 @@ internal sealed class ScreenService : ServiceBase
             else
             {
                 requestStatus = "Home Assistant is unavailable.";
-                statusUntil = Sessions.AwakeSeconds() + 120;
+                statusUntil = Clock() + 120;
             }
         }
 
@@ -183,14 +173,12 @@ internal sealed class ScreenService : ServiceBase
             {
                 if (mqtt.IsCompleted)
                     await mqtt;
-                var epoch = Volatile.Read(ref transition);
                 var wall = DateTime.Now;
                 var now = DateTimeOffset.UtcNow;
-                var awake = Sessions.AwakeSeconds();
+                var clock = Clock();
                 var session = Sessions.EligibleConsole(child);
-                var sample = new UsageSample(wall, awake, epoch, session);
-                policy.RecordUsage(previous,
-                    epoch == Volatile.Read(ref transition) ? sample : sample with { Session = null });
+                var sample = new UsageSample(wall, clock, session);
+                policy.RecordUsage(previous, sample);
 
                 if (pending is not null && now >= pending.Expires)
                 {
@@ -237,7 +225,7 @@ internal sealed class ScreenService : ServiceBase
                                 {
                                     policy.Grant(answer.Minutes);
                                     Save();
-                                    showApprovalUntil = awake + 0.75;
+                                    showApprovalUntil = clock + 0.75;
                                 }
                                 requestStatus = answer.Approved ? $"Approved {answer.Minutes} minutes." : "Denied.";
                                 Resolve(answer.Approved ? "approved" : "denied", answer.Approved ? answer.Minutes : null);
@@ -259,7 +247,7 @@ internal sealed class ScreenService : ServiceBase
                 }
 
                 var shouldLock = policy.ShouldLock(wall);
-                var showingApproval = !shouldLock && awake < showApprovalUntil &&
+                var showingApproval = !shouldLock && clock < showApprovalUntil &&
                     helper is { Ready: true, Releasing: false } && session == helper.Session;
                 var wantHelper = session is not null && shouldLock;
                 if (helper is not null)
@@ -267,7 +255,7 @@ internal sealed class ScreenService : ServiceBase
                     if (!helper.Releasing && (helper.Exited || helper.Failed) && wantHelper && session == helper.Session)
                     {
                         Program.Log("The lock screen stopped unexpectedly; retrying.");
-                        launchAfter = awake + 5;
+                        launchAfter = clock + 5;
                     }
                     if ((!wantHelper && !showingApproval) || session != helper.Session || helper.Failed)
                         helper.Release();
@@ -277,7 +265,7 @@ internal sealed class ScreenService : ServiceBase
                         helper = null;
                     }
                 }
-                if (wantHelper && helper is null && awake >= launchAfter)
+                if (wantHelper && helper is null && clock >= launchAfter)
                 {
                     try
                     {
@@ -286,7 +274,7 @@ internal sealed class ScreenService : ServiceBase
                     catch (Exception e) when (e is Win32Exception or IOException or ArgumentException)
                     {
                         Program.Log($"Could not launch the lock screen: {e.Message}", EventLogEntryType.Error);
-                        launchAfter = awake + 5;
+                        launchAfter = clock + 5;
                     }
                 }
                 if (helper is { Releasing: false })
@@ -320,10 +308,10 @@ internal sealed class ScreenService : ServiceBase
                         }
                         tray.Dispose();
                         tray = null;
-                        trayAfter = awake + 5;
+                        trayAfter = clock + 5;
                     }
                 }
-                if (session is not null && tray is null && awake >= trayAfter)
+                if (session is not null && tray is null && clock >= trayAfter)
                 {
                     try
                     {
@@ -333,7 +321,7 @@ internal sealed class ScreenService : ServiceBase
                         UnauthorizedAccessException)
                     {
                         Program.Log($"Could not launch the tray: {e.Message}", EventLogEntryType.Error);
-                        trayAfter = awake + 30;
+                        trayAfter = clock + 30;
                     }
                 }
                 if (tray is { Releasing: false })
@@ -355,15 +343,15 @@ internal sealed class ScreenService : ServiceBase
                     Resolve("cancelled");
                     requestStatus = "";
                 }
-                if (pending is null && awake >= statusUntil && !showingApproval)
+                if (pending is null && clock >= statusUntil && !showingApproval)
                     requestStatus = "";
                 previous = shouldLock || helper is not null ? sample with { Session = null } : sample;
                 broker.SetState(policy.Usage.Used, policy.Remaining,
                     helper is { Ready: true } && session == helper.Session, pending);
-                if (awake - lastSave >= 5 || lastLock != policy.Usage.ManualLock)
+                if (clock - lastSave >= 5 || lastLock != policy.Usage.ManualLock)
                 {
                     Save();
-                    lastSave = awake;
+                    lastSave = clock;
                     lastLock = policy.Usage.ManualLock;
                 }
                 if (!reportedStart)
