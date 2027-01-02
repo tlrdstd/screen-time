@@ -45,15 +45,20 @@ script:
       asked_at: >-
         {% set t = as_datetime(state_attr(sensor, 'requested'), none) %}
         {{ (t | as_local).strftime('%-I:%M %p') if t else 'an unknown time' }}
-      actor: >-
-        {{ by if by is defined and by else
-           states.person | selectattr('attributes.user_id', 'eq', context.user_id)
-           | map(attribute='name') | first | default('Someone') }}
+      # Logbook entries are attributed to the locked sensor so the Activity card shows only these.
+      locked: "{{ 'binary_sensor.screen_time_' ~ (device | replace('-', '_') | lower) ~ '_locked' }}"
       details: >-
         requested {{ requested }} min at {{ asked_at }}{{ (", '" ~ reason ~ "'") if reason }}
       matches: >-
         {{ pending_id is string and (request is not defined or not request or request == pending_id) }}
     sequence:
+      # `context` only exists once the sequence runs, not in script-level variables.
+      - &actor
+        variables:
+          actor: >-
+            {{ by if by is defined and by else
+               states.person | selectattr('attributes.user_id', 'eq', context.user_id if context is defined else none)
+               | map(attribute='name') | first | default('Someone') }}
       - variables:
           grant: "{{ minutes | int(0) if minutes is defined and minutes else requested }}"
       - condition: template
@@ -66,9 +71,9 @@ script:
           payload: "{{ {'id': pending_id, 'approved': true, 'minutes': grant} | to_json }}"
       - action: logbook.log
         data:
-          name: "{{ actor }}"
-          message: "approved {{ grant }} min for {{ child }} ({{ details }})"
-          entity_id: "{{ sensor }}"
+          name: "{{ child }}"
+          message: "{{ actor }} approved {{ grant }} min for {{ child }} ({{ details }})"
+          entity_id: "{{ locked }}"
 
   screen_time_deny:
     alias: Screen time - deny request
@@ -76,6 +81,7 @@ script:
     fields: *fields
     variables: *variables
     sequence:
+      - *actor
       - condition: template
         value_template: "{{ matches }}"
       - action: mqtt.publish
@@ -86,9 +92,9 @@ script:
           payload: "{{ {'id': pending_id, 'approved': false} | to_json }}"
       - action: logbook.log
         data:
-          name: "{{ actor }}"
-          message: "denied {{ child }}'s request ({{ details }})"
-          entity_id: "{{ sensor }}"
+          name: "{{ child }}"
+          message: "{{ actor }} denied {{ child }}'s request ({{ details }})"
+          entity_id: "{{ locked }}"
 
   screen_time_grant:
     alias: Screen time - grant extra time
@@ -99,6 +105,7 @@ script:
       by: { selector: { text: } }
     variables: *variables
     sequence:
+      - *actor
       - condition: template
         value_template: "{{ 0 < minutes | int(0) <= 120 }}"
       - action: mqtt.publish
@@ -109,9 +116,9 @@ script:
           payload: "{{ minutes | int }}"
       - action: logbook.log
         data:
-          name: "{{ actor }}"
-          message: "granted {{ child }} {{ minutes | int }} extra min"
-          entity_id: "{{ sensor }}"
+          name: "{{ child }}"
+          message: "{{ actor }} granted {{ child }} {{ minutes | int }} extra min"
+          entity_id: "{{ locked }}"
 
   screen_time_lock:
     alias: Screen time - lock now
@@ -121,6 +128,7 @@ script:
       by: { selector: { text: } }
     variables: *variables
     sequence:
+      - *actor
       - action: mqtt.publish
         data:
           topic: "screen-time/{{ device }}/lock"
@@ -129,9 +137,9 @@ script:
           payload: LOCK
       - action: logbook.log
         data:
-          name: "{{ actor }}"
-          message: "locked {{ child }}'s computer"
-          entity_id: "{{ sensor }}"
+          name: "{{ child }}"
+          message: "{{ actor }} locked {{ child }}'s computer"
+          entity_id: "{{ locked }}"
 
 automation:
   - id: screen_time_request_notification
@@ -230,9 +238,9 @@ automation:
       - action: logbook.log
         data:
           name: "{{ info.child }}"
-          entity_id: "{{ 'sensor.screen_time_' ~ (device | replace('-', '_') | lower) ~ '_pending_request' }}"
+          entity_id: "{{ 'binary_sensor.screen_time_' ~ (device | replace('-', '_') | lower) ~ '_locked' }}"
           message: >-
-            {% if info.type == 'requested' %}asked for {{ info.requestedMinutes }} min{{ reason }}
+            {{ info.child }} {% if info.type == 'requested' %}asked for {{ info.requestedMinutes }} min{{ reason }}
             {%- elif info.type == 'expired' %}got no answer to a request for {{ info.requestedMinutes }} min{{ reason }}
             {%- else %}had a request for {{ info.requestedMinutes }} min closed by extra time, a lock, or the schedule
             {%- endif %}

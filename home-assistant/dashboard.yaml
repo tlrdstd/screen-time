@@ -131,11 +131,16 @@ views:
               confirmation:
                 text: Lock Example Child's computer now?
 
+          - type: history-graph
+            title: Time used, last 7 days
+            hours_to_show: 168
+            grid_options: { columns: 12 }
+            entities:
+              - entity: sensor.screen_time_child_pc_used
+                name: Used
           - type: logbook
             title: Activity
             hours_to_show: 72
             grid_options: { columns: 12 }
             target:
-              entity_id:
-                - sensor.screen_time_child_pc_pending_request
-                - binary_sensor.screen_time_child_pc_locked
+              entity_id: binary_sensor.screen_time_child_pc_locked

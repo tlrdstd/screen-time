@@ -95,8 +95,10 @@ The package scripts `script.screen_time_approve` (optional `minutes`),
 logbook who acted, for example "Example Parent approved 30 min for Example Child
 (requested 60 min at 6:40 PM, 'Zoom call')". Requests, and requests that
 expired or were closed by extra time, a lock or the schedule, are recorded from
-the computer's `screen-time/<deviceId>/event` messages. The dashboard's
-**Activity** card shows these entries.
+the computer's `screen-time/<deviceId>/event` messages. All entries are
+attributed to the child's **Screen locked** sensor, so the dashboard's
+**Activity** card, which shows only that sensor, lists these entries alongside
+lock and unlock history. The dashboard also graphs time used over 7 days.
 
 The recorder keeps history and logbook entries for 10 days by default. For
 longer history, add for example:

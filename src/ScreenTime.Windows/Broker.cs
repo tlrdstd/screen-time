@@ -175,11 +175,12 @@ internal sealed class Broker : IDisposable
     {
         await Entity("sensor", "used", "Time used today",
             new() { ["value_template"] = "{{ value_json.used }}", ["unit_of_measurement"] = "min",
-                ["state_class"] = "total_increasing" }, token);
+                ["state_class"] = "total_increasing", ["icon"] = "mdi:timer-sand" }, token);
         await Entity("sensor", "remaining", "Time remaining",
-            new() { ["value_template"] = "{{ value_json.remaining }}", ["unit_of_measurement"] = "min" }, token);
+            new() { ["value_template"] = "{{ value_json.remaining }}", ["unit_of_measurement"] = "min",
+                ["icon"] = "mdi:timer-outline" }, token);
         await Entity("binary_sensor", "locked", "Screen locked",
-            new() { ["value_template"] = "{{ 'ON' if value_json.locked else 'OFF' }}" }, token);
+            new() { ["value_template"] = "{{ 'ON' if value_json.locked else 'OFF' }}", ["icon"] = "mdi:lock" }, token);
         await Entity("button", "lock", "Lock now",
             new() { ["command_topic"] = $"{root}/lock", ["payload_press"] = "LOCK" }, token);
         await Entity("number", "grant", "Grant extra time",
