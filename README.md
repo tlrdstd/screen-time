@@ -31,6 +31,7 @@ allowed hours end. Clicking it opens a small panel where the child can request
 minutes before the screen locks (from the daily limit or the end of the allowed
 hours, whichever comes first), a small popup near the tray offers the same
 request buttons. Only one request can be pending; approval adds extra time.
+Warnings that cross midnight use the new day's schedule and allowance.
 
 The "time's up" screen shows a countdown to the next scheduled unlock and the
 same request buttons and optional reason as the tray. Unlocking cancels a

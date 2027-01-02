@@ -207,6 +207,26 @@ var tests = new (string Name, Action Run)[]
         policy.Lock();
         Check(policy.SecondsLeft(monday) == 0, "Locked");
     }),
+    ("Forecast sees a zero-limit day at midnight", () =>
+    {
+        var limits = Every(1440);
+        limits[DayOfWeek.Tuesday] = 0;
+        var policy = new Policy(rules with { DailyMinutes = limits }, new(DateOnly.FromDateTime(monday)));
+        Check(policy.SecondsLeft(tuesday.AddMinutes(-5)) == 300, "Tuesday locks at midnight");
+    }),
+    ("Forecast uses the new day's fresh allowance", () =>
+    {
+        var limits = Every(20);
+        limits[DayOfWeek.Monday] = 5;
+        var policy = new Policy(rules with { DailyMinutes = limits }, new(DateOnly.FromDateTime(monday)));
+        Check(policy.SecondsLeft(tuesday.AddMinutes(-5)) == 1500, "Five minutes today plus twenty tomorrow");
+    }),
+    ("Forecast does not carry extra time past midnight", () =>
+    {
+        var policy = Start();
+        policy.Grant(15);
+        Check(policy.SecondsLeft(tuesday.AddMinutes(-5)) == 360, "Five minutes to midnight plus Tuesday's one minute");
+    }),
     ("Tray text and warnings", () =>
     {
         System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
