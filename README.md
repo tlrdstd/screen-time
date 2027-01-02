@@ -49,8 +49,8 @@ framework-dependent; it does not bundle a runtime.
    trusted by the Windows computer and a host name matching that certificate.
    Do not expose the broker to the internet or allow untrusted clients to
    publish rules, grants, locks, or decisions. If using broker access lists,
-   allow Windows to read its `screen-time/<deviceId>/{rules,lock,grant,decision,approve,deny,install}`
-   topics and write its `{state,availability,request,event,update}` topics and its nine
+   allow Windows to read its `screen-time/<deviceId>/{rules,lock,grant,decision,install}`
+   topics and write its `{state,availability,request,event,update}` topics and its
    discovery configuration topics under `homeassistant/`. Home Assistant must
    have the complementary access.
 2. In [Helpers](http://homeassistant.local:8123/config/helpers), create a **Schedule** with allowed
@@ -79,7 +79,7 @@ framework-dependent; it does not bundle a runtime.
    [Developer tools](http://homeassistant.local:8123/developer-tools/yaml) and
    restart Home Assistant. To upgrade, replace the file, keep those edits, and
    restart.
-5. After Windows connects, its nine discovered entities appear on its MQTT device
+5. After Windows connects, its five discovered entities appear on its MQTT device
    page as `*.screen_time_<device>_*`, where `<device>` is the deviceId with `-`
    replaced by `_`. Create a dashboard with the URL
    `screen-time`, open its raw configuration editor, and paste
@@ -97,7 +97,8 @@ Whichever parent acts first wins; the notification then clears on every phone.
 
 The package scripts `script.screen_time_approve` (optional `minutes`),
 `script.screen_time_deny`, `script.screen_time_grant` and
-`script.screen_time_lock` take the computer's `device` and record in the
+`script.screen_time_lock` are the only way to control a computer. They take
+the computer's `device` and record in the
 logbook who acted, for example "Example Parent approved 30 min for Example Child
 (requested 60 min at 6:40 PM, 'Zoom call')". Requests, and requests that
 expired or were closed by extra time, a lock or the schedule, are recorded from
