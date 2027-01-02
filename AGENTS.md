@@ -61,3 +61,5 @@ Before committing, check every new or changed file for this information.
 - The **Screen locked** sensor reports the lock the service enforces on the
   child's active session, not a signal from the lock screen.
 - Helper pipe messages have no length cap (no anti-tamper safeguards).
+- Daily limits come from seven Number helpers per child, one per weekday, not
+  weekday and weekend helpers or data in the Schedule helper's blocks.
