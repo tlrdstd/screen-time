@@ -19,6 +19,7 @@ internal sealed class Helper : IDisposable
     private readonly string kind;
     private object? status;
     private HelperMessage? request;
+    private string? app;
 
     internal uint Session { get; }
     internal uint? ExitCode => Sessions.GetExitCodeProcess(process, out var code) && code != StillActive ? code : null;
@@ -50,6 +51,7 @@ internal sealed class Helper : IDisposable
 
     internal void SetStatus(object value) => Volatile.Write(ref status, value);
     internal HelperMessage? TakeRequest() => Interlocked.Exchange(ref request, null);
+    internal string? App => Volatile.Read(ref app);
 
     private async Task Exchange(CancellationToken token)
     {
@@ -72,7 +74,9 @@ internal sealed class Helper : IDisposable
                     if (await read is not { } line)
                         return;
                     var message = JsonSerializer.Deserialize<HelperMessage>(line, Messages.Json);
-                    if (message is not null && Messages.IsRequestMinutes(message.Minutes))
+                    if (message?.App is { } name)
+                        Volatile.Write(ref app, name.Length == 0 ? null : name);
+                    else if (message is not null && Messages.IsRequestMinutes(message.Minutes))
                         Interlocked.CompareExchange(ref request, message, null);
                     read = reader.ReadLineAsync(token).AsTask();
                 }

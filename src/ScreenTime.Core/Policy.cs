@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text.Json;
 
@@ -72,8 +73,9 @@ public sealed record Rules(int DailyMinutes, Dictionary<DayOfWeek, Window[]> Wee
 }
 
 // Ended means Lock now ended the day's regular time; only later grants unlock until midnight.
+// Apps holds the counted seconds per foreground executable; time with no known app is left out.
 public sealed record DayUsage(DateOnly Date, double Used = 0, double Regular = 0,
-    double Extra = 0, bool Ended = false);
+    double Extra = 0, bool Ended = false, ImmutableDictionary<string, double>? Apps = null);
 
 public sealed record SavedUsage(string? RulesPayload, DayUsage Usage)
 {
@@ -135,21 +137,24 @@ public sealed class Policy(Rules? rules, DayUsage usage)
     public bool ShouldLock(DateTime local) => Rules is not null &&
         Usage.Extra <= 0 && (!Rules.Allows(local) || RegularLeft <= 0);
 
-    public void RecordUsage(UsageSample previous, UsageSample current)
+    public void RecordUsage(UsageSample previous, UsageSample current, string? app = null)
     {
         Advance(current.Wall);
         var start = previous.Wall.Date == current.Wall.Date ? previous.Wall : current.Wall.Date;
-        Count(start, current.Since(previous));
+        Count(start, current.Since(previous), app);
     }
 
-    public void Count(DateTime local, double seconds)
+    public void Count(DateTime local, double seconds, string? app = null)
     {
         if (seconds <= 0 || Rules is null)
             return;
         var regular = Rules.Allows(local) ? Math.Min(RegularLeft, seconds) : 0;
         var extra = Math.Min(Usage.Extra, seconds - regular);
+        var apps = Usage.Apps ?? ImmutableDictionary<string, double>.Empty;
         Usage = Usage with { Used = Usage.Used + regular + extra,
-            Regular = Usage.Regular + regular, Extra = Usage.Extra - extra };
+            Regular = Usage.Regular + regular, Extra = Usage.Extra - extra,
+            Apps = app is null || regular + extra <= 0 ? Usage.Apps :
+                apps.SetItem(app, apps.GetValueOrDefault(app) + regular + extra) };
     }
 
     public void Lock() => Usage = Usage with { Ended = true, Extra = 0 };

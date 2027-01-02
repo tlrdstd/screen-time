@@ -134,7 +134,7 @@ internal sealed class ScreenService : ServiceBase
                 var clock = Clock();
                 var session = Sessions.EligibleConsole(child);
                 var sample = new UsageSample(wall, clock, session);
-                policy.RecordUsage(previous, sample);
+                policy.RecordUsage(previous, sample, trayApp.Current?.App);
 
                 if (pending is not null && now >= pending.Expires)
                     Resolve("expired", RequestOutcome.Expired);
@@ -217,6 +217,7 @@ internal sealed class ScreenService : ServiceBase
                 previous = shouldLock || screen.Current is not null ? sample with { Session = null } : sample;
                 // Locked means the service is enforcing a lock on the child's active session.
                 broker.SetState(policy.Usage.Used, policy.Remaining, shouldLock && session is not null, pending);
+                broker.SetApps(Messages.AppUsage(policy.Usage.Apps));
                 if (clock - lastSave >= 5)
                 {
                     Save();

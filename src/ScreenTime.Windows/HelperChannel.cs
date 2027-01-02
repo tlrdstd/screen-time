@@ -5,8 +5,8 @@ using System.Text.Json;
 
 namespace ScreenTime;
 
-// The child's end of the service pipe, used by the tray and the lock screen: one message in flight at a time,
-// and the newest status from the service.
+// The child's end of the service pipe, used by the tray and the lock screen: messages are written in order,
+// and the newest status from the service is read.
 internal sealed class HelperChannel<TStatus> : IDisposable where TStatus : class
 {
     private readonly NamedPipeClientStream pipe;
@@ -26,8 +26,11 @@ internal sealed class HelperChannel<TStatus> : IDisposable where TStatus : class
         read = reader.ReadLineAsync();
     }
 
-    internal void Send(HelperMessage message) =>
-        write ??= writer.WriteLineAsync(JsonSerializer.Serialize(message, Messages.Json));
+    internal void Send(HelperMessage message)
+    {
+        var line = JsonSerializer.Serialize(message, Messages.Json);
+        write = write is null ? writer.WriteLineAsync(line) : write.ContinueWith(_ => writer.WriteLineAsync(line)).Unwrap();
+    }
 
     // Returns false once the service closes the pipe. Status is null when nothing new has arrived.
     internal bool Poll(out TStatus? status)

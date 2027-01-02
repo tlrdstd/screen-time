@@ -18,6 +18,12 @@ time, so a later grant or approval gives exactly its minutes. Requests
 expire after 60 minutes and cannot be sent while Home Assistant is unreachable.
 A parent can approve the requested amount or a different amount, or deny it.
 
+The computer also records how long each app was in the foreground during
+counted time, by executable name only (for example `msedge`), and resets it at
+midnight. Time with no known app (for example while the tray restarts) still
+counts against the limit but isn't listed. Some built-in Windows apps, such as
+Settings, appear as `ApplicationFrameHost`.
+
 While the child is signed in, a tray icon shows the time left and when the
 allowed hours end. Clicking it opens a small panel where the child can request
 15, 30 or 60 more minutes early, with an optional reason. At 10, 5 and 1
@@ -56,7 +62,7 @@ framework-dependent; it does not bundle a runtime.
    Do not expose the broker to the internet or allow untrusted clients to
    publish rules, grants, locks, or decisions. If using broker access lists,
    allow Windows to read its `screen-time/<deviceId>/{rules,lock,grant,decision,install}`
-   topics and write its `{state,availability,request,event,update}` topics and its
+   topics and write its `{state,availability,request,event,update,apps}` topics and its
    discovery configuration topics under `homeassistant/`. Home Assistant must
    have the complementary access.
 2. In [Helpers](http://homeassistant.local:8123/config/helpers), create a **Schedule** with allowed
@@ -85,7 +91,7 @@ framework-dependent; it does not bundle a runtime.
    [Developer tools](http://homeassistant.local:8123/developer-tools/yaml) and
    restart Home Assistant. To upgrade, replace the file, keep those edits, and
    restart.
-5. After Windows connects, its five discovered entities appear on its MQTT device
+5. After Windows connects, its six discovered entities appear on its MQTT device
    page as `*.screen_time_<device>_*`, where `<device>` is the deviceId with `-`
    replaced by `_`. Create a dashboard with the URL
    `screen-time`, open its raw configuration editor, and paste
@@ -111,7 +117,9 @@ expired or were closed by extra time, a lock or the schedule, are recorded from
 the computer's `screen-time/<deviceId>/event` messages. All entries are
 attributed to the child's **Screen locked** sensor, so the dashboard's
 **Activity** card, which shows only that sensor, lists these entries alongside
-lock and unlock history. The dashboard also graphs time used over 7 days.
+lock and unlock history. The dashboard also graphs time used over 7 days and
+lists today's minutes per app from the **Apps today** sensor, whose state is
+the most-used app and whose `apps` attribute maps each app to whole minutes.
 
 The recorder keeps history and logbook entries for 10 days by default. For
 longer history, add for example:

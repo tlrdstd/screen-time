@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -40,6 +41,8 @@ internal static class Tray
         private readonly System.Windows.Forms.Timer timer = new() { Interval = 250 };
         private TrayStatus? status;
         private int? previousLeft;
+        private uint foregroundId;
+        private string? foreground, reportedApp;
 
         internal TrayApp(HelperChannel<TrayStatus> channel)
         {
@@ -78,6 +81,11 @@ internal static class Tray
                     ExitThread();
                     return;
                 }
+                if (ForegroundApp() is var app && app != reportedApp)
+                {
+                    channel.Send(new(0, App: app ?? ""));
+                    reportedApp = app;
+                }
                 if (next is null)
                     return;
                 status = next;
@@ -97,6 +105,26 @@ internal static class Tray
                 Program.Log($"Tray could not continue: {e.Message}");
                 ExitThread();
             }
+        }
+
+        // The executable name of the foreground window's process, for per-app usage; looked up only when it changes.
+        private string? ForegroundApp()
+        {
+            GetWindowThreadProcessId(GetForegroundWindow(), out var id);
+            if (id == foregroundId)
+                return foreground;
+            foregroundId = id;
+            foreground = null;
+            try
+            {
+                if (id != 0)
+                {
+                    using var process = Process.GetProcessById((int)id);
+                    foreground = process.ProcessName;
+                }
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException) { }
+            return foreground;
         }
 
         private void Refresh()
@@ -162,6 +190,12 @@ internal static class Tray
 
         [DllImport("user32")]
         private static extern bool DestroyIcon(IntPtr handle);
+
+        [DllImport("user32")]
+        private static extern IntPtr GetForegroundWindow();
+
+        [DllImport("user32")]
+        private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
     }
 
     // Borderless, rounded, topmost popup placed above the notification area.
