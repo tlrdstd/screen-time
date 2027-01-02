@@ -132,6 +132,17 @@ lock and unlock history. The dashboard also graphs time used over 7 days and
 lists today's minutes per app from the **Apps today** sensor, whose state is
 the most-used app and whose `apps` attribute maps each app to whole minutes.
 
+Every Sunday at 8 PM, the **Screen time - weekly summary** automation sends the
+phones in `screen_time_notify_parents` one line per child for the week since
+Monday, for example "Example Child: 9 hours 20 minutes, about 1 hour 20 minutes
+a day. 3 requests: 2 approved for 45 minutes, 1 denied, 0 expired." Time used
+comes from the usage sensor's long-term statistics, which are hourly, so the
+current hour is left out. Request counts come from the
+`sensor.screen_time_weekly_requests` sensor, which counts the `event` messages
+since Monday and keeps its counts across restarts; events sent while Home
+Assistant is down are not counted. Run the automation's actions to send the
+summary so far.
+
 The recorder keeps history and logbook entries for 10 days by default. For
 longer history, add for example:
 
