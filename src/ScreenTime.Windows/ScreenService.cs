@@ -156,13 +156,7 @@ internal sealed class ScreenService : ServiceBase
                 {
                     try
                     {
-                        var decision = message switch
-                        {
-                            ("decision", var payload) => Messages.ReadDecision(payload, pending, now),
-                            ("approve" or "deny", "PRESS") when pending is not null =>
-                                new Decision(pending.Id, message.Topic == "approve", pending.Minutes),
-                            _ => null
-                        };
+                        var decision = message.Topic == "decision" ? Messages.ReadDecision(message.Payload, pending, now) : null;
                         switch (message.Topic)
                         {
                             case "rules" when Rules.Parse(message.Payload) is { } replacement:
@@ -187,7 +181,7 @@ internal sealed class ScreenService : ServiceBase
                                     Save();
                                 }
                                 break;
-                            case "decision" or "approve" or "deny" when decision is { } answer:
+                            case "decision" when decision is { } answer:
                                 if (answer.Approved)
                                 {
                                     policy.Grant(answer.Minutes);
@@ -197,7 +191,7 @@ internal sealed class ScreenService : ServiceBase
                                 requestStatus = answer.Approved ? $"Approved {answer.Minutes} minutes." : "Denied.";
                                 Resolve(answer.Approved ? "approved" : "denied", answer.Approved ? answer.Minutes : null);
                                 break;
-                            case "decision" or "approve" or "deny":
+                            case "decision":
                                 break;
                             case "install" when message.Payload == "install":
                                 updater.RequestInstall();

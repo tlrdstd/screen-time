@@ -110,8 +110,6 @@ internal sealed class Broker : IDisposable
                         .WithTopicFilter($"{root}/rules", MqttQualityOfServiceLevel.AtLeastOnce)
                         .WithTopicFilter($"{root}/lock")
                         .WithTopicFilter($"{root}/grant")
-                        .WithTopicFilter($"{root}/approve")
-                        .WithTopicFilter($"{root}/deny")
                         .WithTopicFilter($"{root}/install")
                         .WithTopicFilter($"{root}/decision", MqttQualityOfServiceLevel.AtLeastOnce);
                     var resultSubscriptions = await client.SubscribeAsync(subscriptions.Build(), timeout.Token);
@@ -181,11 +179,6 @@ internal sealed class Broker : IDisposable
                 ["icon"] = "mdi:timer-outline" }, token);
         await Entity("binary_sensor", "locked", "Screen locked",
             new() { ["value_template"] = "{{ 'ON' if value_json.locked else 'OFF' }}", ["icon"] = "mdi:lock" }, token);
-        await Entity("button", "lock", "Lock now",
-            new() { ["command_topic"] = $"{root}/lock", ["payload_press"] = "LOCK" }, token);
-        await Entity("number", "grant", "Grant extra time",
-            new() { ["command_topic"] = $"{root}/grant", ["min"] = 0, ["max"] = Messages.MaxGrantMinutes, ["step"] = 1,
-                ["mode"] = "box", ["optimistic"] = true, ["unit_of_measurement"] = "min", ["retain"] = false }, token);
         await Entity("sensor", "pending_request", "Pending request", new()
         {
             ["value_template"] = "{{ value_json.pending.minutes if value_json.pending else 0 }}",
@@ -193,12 +186,6 @@ internal sealed class Broker : IDisposable
             ["json_attributes_topic"] = $"{root}/state",
             ["json_attributes_template"] = "{{ dict(value_json.pending or {}, child=value_json.child) | to_json }}"
         }, token);
-        foreach (var (key, name) in new[] { ("approve", "Approve request"), ("deny", "Deny request") })
-            await Entity("button", key, name, new()
-            {
-                ["default_entity_id"] = $"button.screen_time_{Slug}_{key}_request",
-                ["command_topic"] = $"{root}/{key}", ["payload_press"] = "PRESS", ["retain"] = false
-            }, token);
         await Entity("update", "update", "Screen Time app", new()
         {
             ["state_topic"] = $"{root}/update", ["command_topic"] = $"{root}/install",
