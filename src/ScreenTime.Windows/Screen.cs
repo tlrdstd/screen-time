@@ -103,7 +103,7 @@ internal static class Screen
                 {
                     foreach (var monitor in System.Windows.Forms.Screen.AllScreens)
                     {
-                        var view = new LockWindow(minutes =>
+                        var view = new LockWindow((minutes, reason) =>
                         {
                             Program.Log($"Lock screen request button clicked: {minutes} minutes " +
                                 $"(can request: {status?.CanRequest == true}, pipe write in progress: {write is not null}, " +
@@ -111,7 +111,7 @@ internal static class Screen
                             if (sendingMinutes is not null || write is not null || status?.CanRequest != true)
                                 return;
                             sendingMinutes = minutes;
-                            Send(new(Minutes: minutes));
+                            Send(new(Minutes: minutes, Reason: reason));
                         });
                         views.Add(view);
                         view.Bounds = monitor.Bounds;
@@ -181,11 +181,18 @@ internal static class Screen
     private sealed class LockWindow : Form
     {
         private readonly Label reason = CreateLabel(22), schedule = CreateLabel(20), request = CreateLabel(18);
+        // An empty menu replaces the text box's default context menu; this UI runs as SYSTEM.
+        private readonly TextBox note = new()
+        {
+            PlaceholderText = "Reason (optional)", MaxLength = 100, Width = 520, Anchor = AnchorStyles.None,
+            Margin = new Padding(0, 14, 0, 6), BackColor = Color.FromArgb(40, 40, 40), ForeColor = Color.White,
+            BorderStyle = BorderStyle.FixedSingle, ContextMenuStrip = new ContextMenuStrip()
+        };
         private readonly FlowLayoutPanel buttons = new() { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.None };
         private readonly TableLayoutPanel layout = new() { AutoSize = true, ColumnCount = 1 };
         private bool closing;
 
-        internal LockWindow(Action<int> ask)
+        internal LockWindow(Action<int, string?> ask)
         {
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
@@ -203,10 +210,16 @@ internal static class Screen
                 var button = new Button { Text = $"{minutes} minutes", AutoSize = true, Margin = new Padding(5),
                     Padding = new Padding(12, 8, 12, 8), Font = new Font(Font.FontFamily, 18),
                     BackColor = Color.White, ForeColor = Color.Black, UseVisualStyleBackColor = false };
-                button.Click += (_, _) => ask(minutes);
+                button.Click += (_, _) => ask(minutes, note.Text);
                 buttons.Controls.Add(button);
             }
-            layout.Controls.AddRange([heading, reason, schedule, prompt, buttons, request]);
+            note.Font = new Font(Font.FontFamily, 16);
+            // The box has focus when shown, which hides its placeholder, so label it too.
+            var noteLabel = CreateLabel(14);
+            noteLabel.Text = "Reason (optional)";
+            noteLabel.Margin = new Padding(0, 14, 0, 0);
+            note.Margin = new Padding(0, 4, 0, 6);
+            layout.Controls.AddRange([heading, reason, schedule, prompt, noteLabel, note, buttons, request]);
             Controls.Add(layout);
             layout.SizeChanged += (_, _) => Center();
             Resize += (_, _) => Center();
@@ -239,7 +252,7 @@ internal static class Screen
             schedule.Text = status.NextUnlock is { } next ? $"Next scheduled unlock: {next:g}" :
                 status.Reason.Length > 0 ? "No automatic unlock is scheduled." : "";
             request.Text = sendingMinutes is { } minutes ? $"Sending request for {minutes} minutes..." : status.RequestStatus;
-            buttons.Enabled = writable && sendingMinutes is null && status.CanRequest;
+            buttons.Enabled = note.Enabled = writable && sendingMinutes is null && status.CanRequest;
         }
     }
 }

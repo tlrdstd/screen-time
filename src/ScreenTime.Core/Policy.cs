@@ -56,6 +56,21 @@ public sealed record Rules(int DailyMinutes, Dictionary<DayOfWeek, Window[]> Wee
     public bool Allows(DateTime local) => Week[local.DayOfWeek]
         .Any(w => local.TimeOfDay >= w.From && local.TimeOfDay < w.To);
 
+    // End of the allowed span containing `local`, joining back-to-back windows across midnight.
+    public DateTime? AllowedUntil(DateTime local)
+    {
+        if (!Allows(local))
+            return null;
+        for (var (t, i) = (local, 0); i < 64; i++)
+        {
+            var window = Week[t.DayOfWeek].FirstOrDefault(w => t.TimeOfDay >= w.From && t.TimeOfDay < w.To);
+            if (window is null)
+                return t;
+            t = t.Date + window.To;
+        }
+        return null;
+    }
+
     public DateTime? NextOpening(DateTime after, TimeZoneInfo timeZone)
     {
         for (var offset = 0; offset <= 7; offset++)
@@ -141,6 +156,21 @@ public sealed class Policy(Rules? rules, DayUsage usage, TimeZoneInfo? timeZone 
 
     public double Remaining => Rules is null ? 0 :
         Math.Max(0, Rules.DailyMinutes * 60 - Usage.Regular) + Usage.Extra;
+
+    public bool DailyUnlimited => Rules is null || Rules.DailyMinutes >= 1440;
+
+    // Seconds until the screen locks (limit or end of allowed hours, plus extra time); null if no lock is coming.
+    public double? SecondsLeft(DateTime local)
+    {
+        if (Rules is null)
+            return null;
+        if (ShouldLock(local))
+            return 0;
+        var window = Rules.Allows(local) ? (Rules.AllowedUntil(local) - local)?.TotalSeconds ?? double.PositiveInfinity : 0;
+        var budget = DailyUnlimited ? double.PositiveInfinity : Math.Max(0, Rules.DailyMinutes * 60 - Usage.Regular);
+        var regular = Math.Min(window, budget);
+        return double.IsPositiveInfinity(regular) ? null : regular + Usage.Extra;
+    }
 
     public bool ShouldLock(DateTime local) => Rules is not null &&
         (Usage.ManualLock is not null || (Usage.Extra <= 0 &&

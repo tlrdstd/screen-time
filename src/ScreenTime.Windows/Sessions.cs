@@ -78,7 +78,7 @@ internal static class Sessions
         return ticks / 10_000_000d;
     }
 
-    internal static Process StartHelper(uint session, string pipe)
+    internal static SafeProcessHandle StartHelper(uint session, string pipe)
     {
         using var identity = WindowsIdentity.GetCurrent();
         if (!DuplicateTokenEx(identity.AccessToken, 0x02000000, IntPtr.Zero, 2, 1, out var primary))
@@ -92,14 +92,35 @@ internal static class Sessions
                     IntPtr.Zero, false, 0x08000000, IntPtr.Zero, AppContext.BaseDirectory,
                     ref startup, out var process))
                 throw new Win32Exception();
+            // Keep the creation handle so the exit code is readable even if the process exits at once.
+            CloseHandle(process.Thread);
+            return new SafeProcessHandle(process.Process, true);
+        }
+    }
+
+    // The tray runs as the signed-in child, not SYSTEM, because it shows ordinary windows on the child's desktop.
+    internal static SafeProcessHandle StartTray(uint session, string pipe)
+    {
+        if (!WTSQueryUserToken(session, out var token))
+            throw new Win32Exception();
+        using (token)
+        {
+            if (!CreateEnvironmentBlock(out var environment, token, false))
+                throw new Win32Exception();
             try
             {
-                return Process.GetProcessById(process.Id);
+                var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Missing application path.");
+                var startup = new StartupInfo { Size = Marshal.SizeOf<StartupInfo>(), Desktop = @"winsta0\default" };
+                if (!CreateProcessAsUser(token, exe, new StringBuilder($"\"{exe}\" --tray {pipe}"), IntPtr.Zero,
+                        IntPtr.Zero, false, 0x400, environment, AppContext.BaseDirectory, ref startup, out var process))
+                    throw new Win32Exception();
+                // Keep the creation handle so the exit code is readable even if the process exits at once.
+                CloseHandle(process.Thread);
+                return new SafeProcessHandle(process.Process, true);
             }
             finally
             {
-                CloseHandle(process.Thread);
-                CloseHandle(process.Process);
+                DestroyEnvironmentBlock(environment);
             }
         }
     }
@@ -149,6 +170,8 @@ internal static class Sessions
     private static extern bool QueryUnbiasedInterruptTime(out ulong time);
     [DllImport("kernel32")]
     private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32", SetLastError = true)]
+    internal static extern bool GetExitCodeProcess(SafeProcessHandle process, out uint code);
     [DllImport("advapi32", SetLastError = true)]
     private static extern bool GetTokenInformation(SafeAccessTokenHandle token, int kind, IntPtr buffer,
         int length, out int required);
@@ -157,6 +180,10 @@ internal static class Sessions
         int impersonation, int type, out SafeAccessTokenHandle duplicate);
     [DllImport("advapi32", SetLastError = true)]
     private static extern bool SetTokenInformation(SafeAccessTokenHandle token, int kind, ref uint value, int length);
+    [DllImport("userenv", SetLastError = true)]
+    private static extern bool CreateEnvironmentBlock(out IntPtr environment, SafeAccessTokenHandle token, bool inherit);
+    [DllImport("userenv")]
+    private static extern bool DestroyEnvironmentBlock(IntPtr environment);
     [DllImport("advapi32", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool CreateProcessAsUser(SafeAccessTokenHandle token, string application,
         System.Text.StringBuilder command, IntPtr processAttributes, IntPtr threadAttributes, bool inherit,

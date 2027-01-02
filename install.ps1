@@ -34,6 +34,14 @@ foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
 }
 Set-Acl -LiteralPath $root -AclObject $acl
 New-Item -ItemType Directory -Path $app, $data | Out-Null
+# The child's tray runs from app: let users traverse the root (this folder only) and read app.
+$users = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-545')
+foreach ($grant in @(@($root, 'None'), @($app, 'ContainerInherit,ObjectInherit'))) {
+    $acl = Get-Acl -LiteralPath $grant[0]
+    $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
+        $users, 'ReadAndExecute', $grant[1], 'None', 'Allow'))
+    Set-Acl -LiteralPath $grant[0] -AclObject $acl
+}
 Get-ChildItem -LiteralPath $source -Force | ForEach-Object {
     Copy-Item -LiteralPath $_.FullName -Destination $app -Recurse
 }

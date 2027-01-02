@@ -139,6 +139,38 @@ var tests = new (string Name, Action Run)[]
         Check(AppRelease.Parse("""{"tag_name":"v1.3.0","html_url":"https://example.com","assets":[]}""") is null, "Require files");
         Check(AppRelease.ParseHash($"{new string('A', 64)}  x.zip") == new string('a', 64) && AppRelease.ParseHash("bad") is null, "Checksum");
     }),
+    ("Time left joins allowed windows and counts extra time", () =>
+    {
+        Check(rules.AllowedUntil(monday.AddMinutes(30)) == monday.AddHours(1), "Window end");
+        Check(rules.AllowedUntil(monday.Date.AddHours(23.5)) == tuesday.AddDays(1), "Joined across midnight");
+        Check(rules.AllowedUntil(monday.AddHours(2)) is null, "Outside allowed hours");
+        var policy = Start();
+        Check(policy.SecondsLeft(monday) == 60, "Daily limit first");
+        var unlimited = new Policy(rules with { DailyMinutes = 1440 }, new(DateOnly.FromDateTime(monday)));
+        Check(unlimited.DailyUnlimited && unlimited.SecondsLeft(monday.AddMinutes(30)) == 1800, "Schedule end first");
+        var always = new Policy(new(1440, Enum.GetValues<DayOfWeek>().ToDictionary(d => d,
+            _ => new[] { new Window(TimeSpan.Zero, TimeSpan.FromDays(1)) })), new(DateOnly.FromDateTime(monday)));
+        Check(always.SecondsLeft(monday) is null, "No upcoming lock");
+        policy.Grant(15);
+        Check(policy.SecondsLeft(monday.AddHours(2)) == 900, "Extra time outside allowed hours");
+        policy.Lock(monday);
+        Check(policy.SecondsLeft(monday) == 0, "Locked");
+    }),
+    ("Tray text and warnings", () =>
+    {
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        var status = new TrayStatus("Example Child", 80, 38, 38, monday.Date.AddHours(20), false, "", true, false, 0);
+        Check(status.Tooltip == "38 min left today \u00b7 allowed until 8:00 PM", status.Tooltip);
+        Check((status with { DailyLeftMinutes = null }).Tooltip == "Unlimited until 8:00 PM", "Unlimited");
+        Check((status with { DailyLeftMinutes = null, AllowedUntil = null }).Tooltip == "No limit today", "No limit");
+        Check(TrayStatus.Duration(80) == "1 h 20 min" && TrayStatus.Duration(120) == "2 h", "Durations");
+        int? Warn(int? before, int? left, bool pending = false) =>
+            TrayStatus.Warning(before, status with { LeftMinutes = left, Pending = pending });
+        Check(Warn(11, 10) == 10 && Warn(6, 5) == 5 && Warn(2, 1) == 1, "Each threshold");
+        Check(Warn(12, 4) == 5, "Skipped thresholds show the nearest one");
+        Check(Warn(10, 10) is null && Warn(null, 4) is null, "Only when crossing");
+        Check(Warn(11, 10, pending: true) is null && Warn(11, null) is null, "Not while pending or unlimited");
+    }),
     ("Decisions must match an unexpired outstanding request", () =>
     {
         var now = new DateTimeOffset(monday, TimeSpan.Zero);

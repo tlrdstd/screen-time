@@ -21,6 +21,14 @@ grant arrives. The daily limit still applies at the next opening. Requests
 expire after 60 minutes and cannot be sent while Home Assistant is unreachable.
 A parent can approve the requested amount or a different amount, or deny it.
 
+While the child is signed in, a tray icon shows the time left and when the
+allowed hours end. Clicking it opens a small panel where the child can request
+15, 30 or 60 more minutes early, with an optional reason. At 10, 5 and 1
+minutes before the screen locks (from the daily limit or the end of the allowed
+hours, whichever comes first), a small popup near the tray offers the same
+request buttons. Only one request can be pending; approval adds extra time. The
+tray runs as the child, not as SYSTEM, and the service restarts it if it exits.
+
 ## Build
 
 Use the .NET 10 software development kit. On macOS or Windows, run:
@@ -146,7 +154,9 @@ shared and needs no changes.
    use your usual organization-approved way to run the trusted script.
 4. The installer registers `ScreenTime` as an automatic LocalSystem service.
    `%ProgramFiles%\ScreenTime\app` holds replaceable binaries and `data` holds
-   the protected configuration and cached state. To replace a test build
+   the protected configuration and cached state. Standard users can read and
+   run `app` (the child's tray runs from it) but cannot open `data`; the
+   service reapplies this at every start. To replace a test build
    manually, stop the service, replace the contents of `app` with the new
    publish output, and start the service. Installed builds can then update
    themselves from GitHub releases. Keep `data` in place. To update settings, stop the
@@ -184,6 +194,13 @@ visible to Windows.
    time or shown the lock screen. Switch back and verify enforcement resumes.
    As a separate check, configure the test administrator as the mapped account
    and verify the service still does not enforce it.
+7. As the child with more than 10 minutes left, check the tray tooltip and
+   panel. Request 60 minutes with a reason from the panel, confirm the
+   notification shows the reason and the panel shows "Waiting for approval",
+   approve 30, and confirm the remaining time grows by 30 minutes. Let the time
+   run down and confirm the 10, 5 and 1 minute warnings appear without taking
+   focus, hide after about 15 seconds, and can send a request. End the tray
+   process in Task Manager and confirm it returns within a few seconds.
 
 ### Recovery
 
@@ -202,10 +219,10 @@ To release, push a `vMAJOR.MINOR.PATCH` tag from `main` (for example
 tests and attaches `screen-time-win-x64.zip` and its SHA-256 file to a GitHub
 release.
 
-Each computer checks the latest release at startup and every six hours. A newer
+Each computer checks the latest release at startup and every hour. A newer
 release appears on the computer's **Screen Time app** update entity; select
-**Install**. Windows downloads it to the protected `%ProgramData%\ScreenTime\updates`
-folder, verifies the SHA-256, keeps the current app as `app.previous`, installs
+**Install**. Windows checks for the latest release again, downloads it to the
+protected `%ProgramData%\ScreenTime\updates` folder, verifies the SHA-256, keeps the current app as `app.previous`, installs
 the new app, and restarts the service; `data` is kept. If the new version is
 not running and reporting its version within 60 seconds, the updater restores
 `app.previous` and does not offer that version again. Older versions are never

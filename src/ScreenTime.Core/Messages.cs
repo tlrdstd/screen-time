@@ -19,7 +19,40 @@ public sealed record RequestEvent(string Type, Guid Id, string Child, int Minute
 }
 public sealed record ScreenStatus(string Child, string Reason, DateTime? NextUnlock,
     string RequestStatus, bool CanRequest, int RequestAcknowledgements);
-public sealed record HelperMessage(bool Ready = false, int Minutes = 0);
+public sealed record HelperMessage(bool Ready = false, int Minutes = 0, string? Reason = null);
+
+// Sent to the child's tray; minutes are rounded up so "1 min" means under a minute is left.
+public sealed record TrayStatus(string Child, int UsedMinutes, int? DailyLeftMinutes, int? LeftMinutes,
+    DateTime? AllowedUntil, bool Locked, string RequestStatus, bool CanRequest, bool Pending, int RequestAcknowledgements)
+{
+    public static readonly int[] WarningMinutes = [10, 5, 1];
+
+    public static string Duration(int minutes) =>
+        minutes < 60 ? $"{minutes} min" : minutes % 60 == 0 ? $"{minutes / 60} h" : $"{minutes / 60} h {minutes % 60} min";
+
+    public static string Clock(DateTime time) => time.ToString("h:mm tt", System.Globalization.CultureInfo.CurrentCulture);
+
+    public string Tooltip
+    {
+        get
+        {
+            if (Locked)
+                return "Time's up";
+            var until = AllowedUntil is { } end ? Clock(end) : null;
+            return DailyLeftMinutes is not { } left ? (until is null ? "No limit today" : $"Unlimited until {until}") :
+                $"{Duration(left)} left today" + (until is null ? "" : $" · allowed until {until}");
+        }
+    }
+
+    // The smallest warning threshold crossed between two readings, if a warning should be shown.
+    public static int? Warning(int? previousLeft, TrayStatus current)
+    {
+        if (current is not { LeftMinutes: > 0 and var left, Locked: false, Pending: false } || previousLeft is not { } before)
+            return null;
+        var crossed = WarningMinutes.Where(t => left <= t && before > t).ToArray();
+        return crossed.Length == 0 ? null : crossed.Min();
+    }
+}
 
 public static class Messages
 {

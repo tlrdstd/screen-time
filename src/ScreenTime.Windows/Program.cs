@@ -28,6 +28,8 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args is ["--tray", var trayPipe] && Guid.TryParseExact(trayPipe, "N", out _))
+            return Tray.Run(trayPipe);
         using var identity = WindowsIdentity.GetCurrent();
         if (!identity.IsSystem)
             return 1;
@@ -39,6 +41,10 @@ internal static class Program
         return 0;
     }
 
-    internal static void Log(string message, EventLogEntryType type = EventLogEntryType.Warning) =>
-        EventLog.WriteEntry(ServiceName, message, type);
+    internal static void Log(string message, EventLogEntryType type = EventLogEntryType.Warning)
+    {
+        // The tray runs as the child, who may not be allowed to write to the event log.
+        try { EventLog.WriteEntry(ServiceName, message, type); }
+        catch (Exception) when (!WindowsIdentity.GetCurrent().IsSystem) { }
+    }
 }

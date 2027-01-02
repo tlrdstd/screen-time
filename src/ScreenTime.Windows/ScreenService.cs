@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text.Json;
@@ -27,6 +28,7 @@ internal sealed class ScreenService : ServiceBase
 
     protected override void OnStart(string[] args)
     {
+        AllowUsersToRunApp();
         var config = Configuration.Load(Path.Combine(DataDirectory, "config.json"));
         var child = (SecurityIdentifier)new NTAccount(config.Account).Translate(typeof(SecurityIdentifier));
         stopping = new();
@@ -45,6 +47,37 @@ internal sealed class ScreenService : ServiceBase
                 Stop();
             }
         });
+    }
+
+    // The tray runs as the child, who needs to read and run the app but nothing else under ScreenTime.
+    // The updater installs a fresh app folder, so this is reapplied at every start.
+    private static void AllowUsersToRunApp()
+    {
+        try
+        {
+            var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+            var app = new DirectoryInfo(AppContext.BaseDirectory);
+            foreach (var (folder, inherit) in new[] { (app.Parent!, InheritanceFlags.None),
+                (app, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit) })
+            {
+                var security = folder.GetAccessControl();
+                var rule = new FileSystemAccessRule(users, FileSystemRights.ReadAndExecute, inherit,
+                    PropagationFlags.None, AccessControlType.Allow);
+                var present = security.GetAccessRules(true, false, typeof(SecurityIdentifier))
+                    .OfType<FileSystemAccessRule>().Any(r => r.IdentityReference == users &&
+                        r.AccessControlType == AccessControlType.Allow && r.InheritanceFlags == inherit &&
+                        r.PropagationFlags == PropagationFlags.None &&
+                        (r.FileSystemRights & FileSystemRights.ReadAndExecute) == FileSystemRights.ReadAndExecute);
+                if (present)
+                    continue;
+                security.AddAccessRule(rule);
+                folder.SetAccessControl(security);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Program.Log($"Could not let the child's account run the tray: {e.Message}");
+        }
     }
 
     protected override void OnSessionChange(SessionChangeDescription change) =>
@@ -82,8 +115,12 @@ internal sealed class ScreenService : ServiceBase
         using var updater = new Updater(broker);
         var updates = updater.Run(mqttStop.Token);
         var reportedStart = false;
-        Helper? helper = null;
+        Helper? helper = null, tray = null;
+        var trayAfter = 0d;
+        var trayWarnAfter = DateTime.MinValue;
         TimeRequest? pending = null;
+        var pendingWhileLocked = false;
+        var statusUntil = 0d;
         var requestStatus = "";
         var requestAcknowledgements = 0;
         var showApprovalUntil = 0d;
@@ -97,6 +134,30 @@ internal sealed class ScreenService : ServiceBase
             if (pending is not null)
                 broker.Event(RequestEvent.For(type, pending, DateTimeOffset.UtcNow, minutes));
             pending = null;
+            statusUntil = Sessions.AwakeSeconds() + 120;
+        }
+
+        // Requests come from the lock screen or the tray; only one can be pending.
+        async Task RequestTime(HelperMessage asked, bool locked)
+        {
+            requestAcknowledgements++;
+            if (pending is not null || policy.Rules is null)
+                return;
+            var request = TimeRequest.Create(config.Child, asked.Minutes, DateTimeOffset.UtcNow, asked.Reason);
+            if (await broker.Request(request, token))
+            {
+                pending = request;
+                pendingWhileLocked = locked;
+                broker.Event(RequestEvent.For("requested", request, request.Requested));
+                Program.Log($"Published screen time request {request.Id} for {asked.Minutes} minutes" +
+                    $" from the {(locked ? "lock screen" : "tray")}.", EventLogEntryType.Information);
+                requestStatus = $"Requested {asked.Minutes} minutes. Waiting for approval.";
+            }
+            else
+            {
+                requestStatus = "Home Assistant is unavailable.";
+                statusUntil = Sessions.AwakeSeconds() + 120;
+            }
         }
 
         void Save()
@@ -233,34 +294,71 @@ internal sealed class ScreenService : ServiceBase
                 }
                 if (helper is { Releasing: false })
                 {
-                    if (helper.TakeRequest() is { } requested)
+                    if (helper.TakeRequest() is { } asked)
                     {
-                        requestAcknowledgements++;
-                        if (shouldLock && pending is null)
-                        {
-                            var request = TimeRequest.Create(config.Child, requested, DateTimeOffset.UtcNow);
-                            if (await broker.Request(request, token))
-                            {
-                                pending = request;
-                                broker.Event(RequestEvent.For("requested", request, request.Requested));
-                                Program.Log($"Published screen time request {request.Id} for {requested} minutes.",
-                                    EventLogEntryType.Information);
-                                requestStatus = $"Requested {requested} minutes. Waiting for approval.";
-                            }
-                            else
-                                requestStatus = "Home Assistant is unavailable.";
-                        }
+                        if (shouldLock)
+                            await RequestTime(asked, true);
+                        else
+                            requestAcknowledgements++;
                     }
                     var reason = showingApproval ? "" :
                         policy.Usage.ManualLock is not null ? "Locked by a parent." :
                         policy.Rules?.Allows(wall) == true ? "Daily limit reached." : "Outside allowed hours.";
-                    helper.SetStatus(new(config.Child, reason, shouldLock ? policy.NextUnlock(wall) : null,
+                    helper.SetStatus(new ScreenStatus(config.Child, reason, shouldLock ? policy.NextUnlock(wall) : null,
                         !broker.Available && requestStatus.Length == 0 ? "Home Assistant is unavailable." : requestStatus,
                         shouldLock && pending is null && broker.Available, requestAcknowledgements));
                 }
-                if (!shouldLock && pending is not null)
+                // The tray runs for the whole child session, including while Windows or the lock screen is showing.
+                if (tray is not null)
+                {
+                    if (tray.Failed || (session is not null && session != tray.Session))
+                        tray.Release();
+                    if (tray.ExitCode is { } exitCode)
+                    {
+                        if (!tray.Releasing && DateTime.UtcNow >= trayWarnAfter)
+                        {
+                            var quickly = DateTime.UtcNow - tray.Started < TimeSpan.FromSeconds(10) ? "immediately" : "unexpectedly";
+                            Program.Log($"The tray exited {quickly} (exit code {exitCode}).");
+                            trayWarnAfter = DateTime.UtcNow.AddMinutes(10);
+                        }
+                        tray.Dispose();
+                        tray = null;
+                        trayAfter = awake + 5;
+                    }
+                }
+                if (session is not null && tray is null && awake >= trayAfter)
+                {
+                    try
+                    {
+                        tray = new Helper(session.Value, token, child);
+                    }
+                    catch (Exception e) when (e is Win32Exception or IOException or ArgumentException or
+                        UnauthorizedAccessException)
+                    {
+                        Program.Log($"Could not launch the tray: {e.Message}", EventLogEntryType.Error);
+                        trayAfter = awake + 30;
+                    }
+                }
+                if (tray is { Releasing: false })
+                {
+                    if (tray.TakeRequest() is { } asked)
+                        await RequestTime(asked, shouldLock);
+                    var left = policy.SecondsLeft(wall);
+                    tray.SetStatus(new TrayStatus(config.Child, (int)(policy.Usage.Used / 60),
+                        policy.DailyUnlimited ? null : (int)Math.Ceiling(policy.Remaining / 60),
+                        left is { } seconds ? (int)Math.Ceiling(seconds / 60) : null,
+                        shouldLock ? null : policy.Rules?.AllowedUntil(wall), shouldLock,
+                        !broker.Available && requestStatus.Length == 0 ? "Home Assistant is unavailable." : requestStatus,
+                        pending is null && broker.Available && policy.Rules is not null, pending is not null,
+                        requestAcknowledgements));
+                }
+                // A lock screen request is moot once the screen unlocks; a tray request stays pending.
+                if (!shouldLock && pending is not null && pendingWhileLocked)
+                {
                     Resolve("cancelled");
-                if (!shouldLock && !showingApproval)
+                    requestStatus = "";
+                }
+                if (pending is null && awake >= statusUntil && !showingApproval)
                     requestStatus = "";
                 previous = shouldLock || helper is not null ? sample with { Session = null } : sample;
                 broker.SetState(policy.Usage.Used, policy.Remaining,
@@ -281,6 +379,7 @@ internal sealed class ScreenService : ServiceBase
         finally
         {
             helper?.Dispose();
+            tray?.Dispose();
             Save();
             mqttStop.Cancel();
             try { await mqtt; }
