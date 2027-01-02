@@ -202,7 +202,7 @@ internal sealed class ScreenService : ServiceBase
                 if (!shouldLock && pending is not null && pendingFromLockScreen)
                     Resolve("cancelled");
 
-                var requestState = new RequestState(pending?.Minutes, result, broker.Available);
+                var requestState = new RequestState(pending?.Minutes, result, broker.Available, pending?.Reason);
                 var canRequest = requestState.Pending is null && requestState.Available;
                 helper?.SetStatus(new ScreenStatus(policy.NextUnlock(wall), requestState, canRequest));
                 if (tray is not null)
@@ -210,7 +210,7 @@ internal sealed class ScreenService : ServiceBase
                     var left = policy.SecondsLeft(wall);
                     tray.SetStatus(new TrayStatus(config.Child, (int)(policy.Usage.Used / 60),
                         policy.DailyUnlimited ? null : (int)Math.Ceiling(policy.Remaining / 60),
-                        left is { } seconds ? (int)Math.Ceiling(seconds / 60) : null,
+                        left is { } seconds ? (int)Math.Ceiling(seconds) : null,
                         shouldLock ? null : policy.Rules?.AllowedUntil(wall), shouldLock, requestState,
                         canRequest && policy.Rules is not null));
                 }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ScreenTime;
 
@@ -23,7 +24,8 @@ public sealed record RequestResult(RequestOutcome Outcome, int Minutes, DateTime
 
 // The pending request and the latest result, sent to the tray and the lock screen, which format their own text.
 // Each view ignores results from before it appeared, so a new warning or lock screen never shows an old answer.
-public sealed record RequestState(int? Pending = null, RequestResult? Result = null, bool Available = true)
+public sealed record RequestState(int? Pending = null, RequestResult? Result = null, bool Available = true,
+    string? PendingReason = null)
 {
     public static readonly TimeSpan ResultLifetime = TimeSpan.FromMinutes(2);
 
@@ -33,20 +35,28 @@ public sealed record RequestState(int? Pending = null, RequestResult? Result = n
 
 public sealed record ScreenStatus(DateTime? NextUnlock, RequestState Request, bool CanRequest)
 {
-    // A live countdown within a day; otherwise the day and time of the next scheduled unlock.
-    public string Unlock(DateTime now) => NextUnlock is not { } next || next <= now ? "" :
-        next - now is var left && left < TimeSpan.FromDays(1) ? $"Unlocks in {(int)left.TotalHours}:{left:mm\\:ss}" :
-        $"Unlocks {next.ToString("dddd h:mm tt", System.Globalization.CultureInfo.CurrentCulture)}";
+    public string Unlock(DateTime now)
+    {
+        if (NextUnlock is not { } next)
+            return "No unlock scheduled";
+        if (next <= now)
+            return "Unlocking soon";
+        var day = (next.Date - now.Date).Days switch
+        {
+            0 => "",
+            1 => " tomorrow",
+            _ => $" on {next:dddd}"
+        };
+        return $"Unlocks at {TrayStatus.Clock(next)}{day}";
+    }
 }
 // A request from the tray or lock screen, or with App set, the tray's foreground executable ("" for none).
 public sealed record HelperMessage(int Minutes, string? Reason = null, string? App = null);
 
-// Sent to the child's tray; minutes are rounded up so "1 min" means under a minute is left.
-public sealed record TrayStatus(string Child, int UsedMinutes, int? DailyLeftMinutes, int? LeftMinutes,
+// Sent to the child's tray; remaining seconds are rounded up so zero is not shown before time runs out.
+public sealed record TrayStatus(string Child, int UsedMinutes, int? DailyLeftMinutes, int? LeftSeconds,
     DateTime? AllowedUntil, bool Locked, RequestState Request, bool CanRequest)
 {
-    public static readonly int[] WarningMinutes = [10, 5, 1];
-
     public static string Duration(int minutes) =>
         minutes < 60 ? $"{minutes} min" : minutes % 60 == 0 ? $"{minutes / 60} h" : $"{minutes / 60} h {minutes % 60} min";
 
@@ -64,13 +74,23 @@ public sealed record TrayStatus(string Child, int UsedMinutes, int? DailyLeftMin
         }
     }
 
-    // The smallest warning threshold crossed between two readings, if a warning should be shown.
-    public static int? Warning(int? previousLeft, TrayStatus current)
+    [JsonIgnore]
+    public int CountdownStage => this is { Locked: false, DailyLeftMinutes: not null } ? LeftSeconds switch
     {
-        if (current is not { LeftMinutes: > 0 and var left, Locked: false, Request.Pending: null } || previousLeft is not { } before)
-            return null;
-        var crossed = WarningMinutes.Where(t => left <= t && before > t).ToArray();
-        return crossed.Length == 0 ? null : crossed.Min();
+        > 0 and <= 120 => 2,
+        > 120 and <= 900 => 1,
+        _ => 0
+    } : 0;
+
+    [JsonIgnore]
+    public string Countdown
+    {
+        get
+        {
+            var seconds = LeftSeconds.GetValueOrDefault();
+            return seconds < 3600 ? $"{seconds / 60}:{seconds % 60:00}" :
+                $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}";
+        }
     }
 }
 

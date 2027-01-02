@@ -48,7 +48,7 @@ internal sealed record Theme(Color Back, Color Surface, Color Text, Color Subtle
             (control.BackColor, control.ForeColor) = control switch
             {
                 System.Windows.Forms.Button { Tag: "accent" } => (Accent, AccentText),
-                System.Windows.Forms.Button or TextBox => (Surface, Text),
+                System.Windows.Forms.Button or TextBox or Panel { Tag: "input" } => (Surface, Text),
                 _ => (Back, control.Tag switch { "subtle" => Subtle, "warn" => Warn, _ => Text })
             };
             Apply(control);
@@ -70,28 +70,46 @@ internal sealed class RequestArea : TableLayoutPanel
     {
         AutoSize = true;
         ColumnCount = 1;
-        Margin = new Padding(0, (int)(10 * scale), 0, 0);
+        Margin = new Padding(0, (int)(14 * scale), 0, 0);
+        var width = (int)(300 * scale);
         var heading = Theme.Label(11 * scale, FontStyle.Bold);
         heading.Text = "Request more time";
         Reason = new()
         {
-            PlaceholderText = "Reason (optional)", MaxLength = 100, Width = (int)(300 * scale),
-            BorderStyle = BorderStyle.FixedSingle, Font = Theme.Font(10 * scale),
-            Margin = new Padding(0, (int)(6 * scale), 0, (int)(4 * scale))
+            AccessibleName = "Reason (optional)", MaxLength = 100, Dock = DockStyle.Top,
+            BorderStyle = BorderStyle.None, Font = Theme.Font(10 * scale)
         };
-        status = Theme.Label(10 * scale, tag: "subtle");
-        status.MaximumSize = new Size((int)(300 * scale), 0);
+        var hint = Theme.Label(10 * scale, tag: "subtle");
+        hint.Text = Reason.AccessibleName;
+        hint.Margin = new Padding(0, (int)(5 * scale), 0, (int)(3 * scale));
+        var input = new Panel
+        {
+            Tag = "input", BorderStyle = BorderStyle.FixedSingle, Width = width,
+            Padding = new Padding((int)(9 * scale), (int)(6 * scale), (int)(9 * scale), (int)(6 * scale)),
+            Margin = new Padding(0, 0, 0, (int)(5 * scale))
+        };
+        input.Height = Reason.PreferredHeight + input.Padding.Vertical + 2;
+        input.Controls.Add(Reason);
+        input.Click += (_, _) => Reason.Focus();
+        status = Theme.Label(10 * scale);
+        status.UseMnemonic = false;
+        status.Margin = new Padding(0, (int)(8 * scale), 0, 0);
+        status.MaximumSize = new Size(width, 0);
         foreach (var minutes in new[] { 15, 30, 60 })
         {
             var button = Theme.Button($"{minutes} min", 10 * scale, accent: true);
+            button.MinimumSize = new Size((int)(88 * scale), (int)(34 * scale));
+            button.Margin = new Padding(minutes == 15 ? 0 : (int)(8 * scale), 4, 0, 4);
             button.Click += (_, _) => Ask?.Invoke(minutes, Reason.Text);
             choices.Controls.Add(button);
         }
-        Controls.AddRange([heading, Reason, choices, status]);
+        Controls.AddRange([heading, hint, input, choices, status]);
     }
 
     private string Describe(RequestState request) => request.Pending is { } minutes ?
-        $"Requested {minutes} minutes. Waiting for approval." : request.ResultSince(Since) is { } result ? result.Outcome switch
+        $"Requested {minutes} minutes. Waiting for approval." +
+        (request.PendingReason is { } reason ? $"\nReason: {reason}" : "") :
+        request.ResultSince(Since) is { } result ? result.Outcome switch
         {
             RequestOutcome.Approved => $"Approved {result.Minutes} minutes.",
             RequestOutcome.Denied => "Denied.",

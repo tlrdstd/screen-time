@@ -220,7 +220,7 @@ var tests = new (string Name, Action Run)[]
         policy.Grant(15);
         Check(policy.SecondsLeft(tuesday.AddMinutes(-5)) == 360, "Five minutes to midnight plus Tuesday's one minute");
     }),
-    ("Tray text and warnings", () =>
+    ("Tray tooltip and durations", () =>
     {
         System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
         var status = new TrayStatus("Example Child", 80, 38, 38, monday.Date.AddHours(20), false, new(), true);
@@ -228,12 +228,21 @@ var tests = new (string Name, Action Run)[]
         Check((status with { DailyLeftMinutes = null }).Tooltip == "Unlimited until 8:00 PM", "Unlimited");
         Check((status with { DailyLeftMinutes = null, AllowedUntil = null }).Tooltip == "No limit today", "No limit");
         Check(TrayStatus.Duration(80) == "1 h 20 min" && TrayStatus.Duration(120) == "2 h", "Durations");
-        int? Warn(int? before, int? left, bool pending = false) =>
-            TrayStatus.Warning(before, status with { LeftMinutes = left, Request = new(pending ? 15 : null) });
-        Check(Warn(11, 10) == 10 && Warn(6, 5) == 5 && Warn(2, 1) == 1, "Each threshold");
-        Check(Warn(12, 4) == 5, "Skipped thresholds show the nearest one");
-        Check(Warn(10, 10) is null && Warn(null, 4) is null, "Only when crossing");
-        Check(Warn(11, 10, pending: true) is null && Warn(11, null) is null, "Not while pending or unlimited");
+    }),
+    ("Tray countdown shows at 15 and 2 minutes, even while waiting", () =>
+    {
+        var status = new TrayStatus("Example Child", 20, 30, 901, null, false, new(), true);
+        var start = status with { LeftSeconds = 900 };
+        var beforeReminder = status with { LeftSeconds = 121 };
+        var reminder = status with { LeftSeconds = 120, Request = new(15), CanRequest = false };
+        Check(status.CountdownStage == 0 && start.CountdownStage == 1, "15-minute threshold");
+        Check(beforeReminder.CountdownStage == 1 && reminder.CountdownStage == 2, "2-minute threshold while pending");
+        Check((reminder with { DailyLeftMinutes = null }).CountdownStage == 0, "Not on unlimited days");
+        Check((reminder with { LeftSeconds = 0 }).CountdownStage == 0 &&
+            (reminder with { Locked = true }).CountdownStage == 0, "Not at zero or when locked");
+        Check(start.Countdown == "15:00" && (start with { LeftSeconds = 899 }).Countdown == "14:59" &&
+            reminder.Countdown == "2:00" && (status with { LeftSeconds = 3723 }).Countdown == "1:02:03",
+            "Live clock format");
     }),
     ("Request status ignores results from before a view appeared", () =>
     {
@@ -243,14 +252,16 @@ var tests = new (string Name, Action Run)[]
         Check(denied.ResultSince(at) == denied.Result, "Result at the moment the view appeared");
         Check(denied.ResultSince(at.AddSeconds(1)) is null, "Stale result hidden from a newer view");
     }),
-    ("Lock screen countdown", () =>
+    ("Lock screen shows the next local unlock", () =>
     {
         System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
-        var screen = new ScreenStatus(monday.AddHours(7), new(), true);
-        Check(screen.Unlock(monday.AddSeconds(1)) == "Unlocks in 6:59:59", screen.Unlock(monday.AddSeconds(1)));
-        Check(screen.Unlock(monday.AddHours(-17)) == "Unlocks Monday 3:00 PM", screen.Unlock(monday.AddHours(-17)));
-        Check(screen.Unlock(monday.AddHours(7)) == "" && (screen with { NextUnlock = null }).Unlock(monday) == "",
-            "No countdown when due or unscheduled");
+        var next = monday.Date.AddHours(7);
+        var screen = new ScreenStatus(next, new(), true);
+        Check(screen.Unlock(next.AddHours(-1)) == "Unlocks at 7:00 AM", "Same day");
+        Check(screen.Unlock(next.Date.AddMinutes(-1)) == "Unlocks at 7:00 AM tomorrow", "Tomorrow across midnight");
+        Check(screen.Unlock(next.AddDays(-2)) == "Unlocks at 7:00 AM on Monday", "Later weekday");
+        Check((screen with { NextUnlock = null }).Unlock(monday) == "No unlock scheduled", "No opening");
+        Check(screen.Unlock(next) == "Unlocking soon", "Opening is due");
     }),
     ("Decisions must match an unexpired outstanding request", () =>
     {
