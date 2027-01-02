@@ -51,17 +51,17 @@ var tests = new (string Name, Action Run)[]
     ("An active session starts a fresh allowance at local midnight", () =>
     {
         var policy = Start();
-        var before = new UsageSample(tuesday.AddMilliseconds(-250), 100, 2, 1);
+        var before = new UsageSample(tuesday.AddMilliseconds(-250), 100, 1);
         policy.Grant(15);
         policy.Count(before.Wall, 60.5);
         Check(policy.Usage.Used == 60.5 && policy.Usage.Extra == 899.5, "Previous day's state");
-        policy.RecordUsage(before, new(tuesday, 100.25, 2, 1));
+        policy.RecordUsage(before, new(tuesday, 100.25, 1));
         Check(policy.Usage == new DayUsage(DateOnly.FromDateTime(tuesday)) &&
             !policy.ShouldLock(tuesday), "Exactly midnight resets usage and expires the unused grant");
 
         var straddling = Start();
         straddling.Count(before.Wall, 60);
-        straddling.RecordUsage(before, new(tuesday.AddMilliseconds(250), 100.5, 2, 1));
+        straddling.RecordUsage(before, new(tuesday.AddMilliseconds(250), 100.5, 1));
         Check(straddling.Usage.Used == 0.25 && straddling.Usage.Regular == 0.25,
             "The portion after midnight counts on the new day only");
     }),
@@ -92,23 +92,23 @@ var tests = new (string Name, Action Run)[]
     }),
     ("Sleep/resume resets the baseline; only new unlocked intervals count", () =>
     {
-        var sample = new UsageSample(monday, 100, 2, 1);
-        var resumed = new UsageSample(monday.AddHours(3), 100.5, 4, 1);
+        var sample = new UsageSample(monday, 100, 1);
+        var resumed = new UsageSample(monday.AddHours(3), 100 + 3 * 3600, 1);
         var policy = Start();
         policy.Grant(15);
         policy.RecordUsage(sample, resumed);
         Check(policy.Usage.Used == 0, "Discard the interval across suspend/resume");
-        policy.RecordUsage(resumed, resumed with { Wall = resumed.Wall.AddMilliseconds(250), AwakeSeconds = 100.75 });
+        policy.RecordUsage(resumed, resumed with { Wall = resumed.Wall.AddMilliseconds(250), Clock = resumed.Clock + 0.25 });
         Check(policy.Usage.Used == 0.25, "Count from the new monotonic baseline only");
     }),
     ("An inactive or different console does not accrue time", () =>
     {
-        var sample = new UsageSample(monday, 100, 2, 1);
-        Check(new UsageSample(monday.AddSeconds(0.25), 100.25, 2, 1).Since(sample) == 0.25,
+        var sample = new UsageSample(monday, 100, 1);
+        Check(new UsageSample(monday.AddSeconds(0.25), 100.25, 1).Since(sample) == 0.25,
             "Same unlocked console interval");
-        Check(new UsageSample(monday.AddSeconds(0.25), 100.25, 2, null).Since(sample) == 0,
+        Check(new UsageSample(monday.AddSeconds(0.25), 100.25, null).Since(sample) == 0,
             "Ineligible or locked console");
-        Check(new UsageSample(monday.AddSeconds(0.25), 100.25, 2, 2).Since(sample) == 0, "User switch");
+        Check(new UsageSample(monday.AddSeconds(0.25), 100.25, 2).Since(sample) == 0, "User switch");
     }),
     ("Spring-forward skips nonexistent openings and clips a window that survives the jump", () =>
     {

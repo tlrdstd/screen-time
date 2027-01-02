@@ -71,13 +71,6 @@ internal static class Sessions
         }
     }
 
-    internal static double AwakeSeconds()
-    {
-        if (!QueryUnbiasedInterruptTime(out var ticks))
-            throw new Win32Exception();
-        return ticks / 10_000_000d;
-    }
-
     internal static SafeProcessHandle StartHelper(uint session, string pipe)
     {
         using var identity = WindowsIdentity.GetCurrent();
@@ -166,8 +159,6 @@ internal static class Sessions
         out IntPtr buffer, out int bytes);
     [DllImport("wtsapi32")]
     private static extern void WTSFreeMemory(IntPtr buffer);
-    [DllImport("kernel32", SetLastError = true)]
-    private static extern bool QueryUnbiasedInterruptTime(out ulong time);
     [DllImport("kernel32")]
     private static extern bool CloseHandle(IntPtr handle);
     [DllImport("kernel32", SetLastError = true)]

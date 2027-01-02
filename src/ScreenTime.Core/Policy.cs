@@ -117,13 +117,13 @@ public sealed record SavedUsage(string? RulesPayload, DayUsage Usage)
     }
 }
 
-public readonly record struct UsageSample(DateTime Wall, double AwakeSeconds, int Transition, uint? Session)
+// Clock is monotonic seconds; a gap over 2 seconds (sleep, a stalled service) is not counted.
+public readonly record struct UsageSample(DateTime Wall, double Clock, uint? Session)
 {
     public double Since(UsageSample previous)
     {
-        var seconds = AwakeSeconds - previous.AwakeSeconds;
-        if (Session is null || Session != previous.Session || Transition != previous.Transition ||
-            seconds is <= 0 or > 2)
+        var seconds = Clock - previous.Clock;
+        if (Session is null || Session != previous.Session || seconds is <= 0 or > 2)
             return 0;
         if (Wall.Date == previous.Wall.Date)
             return seconds;
