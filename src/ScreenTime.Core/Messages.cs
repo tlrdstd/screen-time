@@ -23,7 +23,8 @@ public sealed record RequestResult(RequestOutcome Outcome, int Minutes, DateTime
 
 // The pending request and the latest result, sent to the tray and the lock screen, which format their own text.
 // Each view ignores results from before it appeared, so a new warning or lock screen never shows an old answer.
-public sealed record RequestState(int? Pending = null, RequestResult? Result = null, bool Available = true)
+public sealed record RequestState(int? Pending = null, RequestResult? Result = null, bool Available = true,
+    string? PendingReason = null)
 {
     public static readonly TimeSpan ResultLifetime = TimeSpan.FromMinutes(2);
 
@@ -33,10 +34,20 @@ public sealed record RequestState(int? Pending = null, RequestResult? Result = n
 
 public sealed record ScreenStatus(DateTime? NextUnlock, RequestState Request, bool CanRequest)
 {
-    // A live countdown within a day; otherwise the day and time of the next scheduled unlock.
-    public string Unlock(DateTime now) => NextUnlock is not { } next || next <= now ? "" :
-        next - now is var left && left < TimeSpan.FromDays(1) ? $"Unlocks in {(int)left.TotalHours}:{left:mm\\:ss}" :
-        $"Unlocks {next.ToString("dddd h:mm tt", System.Globalization.CultureInfo.CurrentCulture)}";
+    public string Unlock(DateTime now)
+    {
+        if (NextUnlock is not { } next)
+            return "No unlock scheduled";
+        if (next <= now)
+            return "Unlocking soon";
+        var day = (next.Date - now.Date).Days switch
+        {
+            0 => "",
+            1 => " tomorrow",
+            _ => $" on {next:dddd}"
+        };
+        return $"Unlocks at {TrayStatus.Clock(next)}{day}";
+    }
 }
 // A request from the tray or lock screen, or with App set, the tray's foreground executable ("" for none).
 public sealed record HelperMessage(int Minutes, string? Reason = null, string? App = null);

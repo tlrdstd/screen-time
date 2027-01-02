@@ -266,16 +266,15 @@ internal static class Tray
 
     private sealed class StatusPanel : Popup
     {
-        private readonly Label child = Theme.Label(10, tag: "subtle"), left = Theme.Label(30, FontStyle.Bold, display: true),
-            caption = Theme.Label(10, tag: "subtle"), used = Theme.Label(10), until = Theme.Label(10);
+        private readonly Label child = Theme.Label(10, tag: "subtle"), left = Theme.Label(24, FontStyle.Bold, display: true),
+            used = Theme.Label(10), until = Theme.Label(10);
         private DateTime hiddenAt;
         internal RequestArea Request { get; } = new();
 
         internal StatusPanel()
         {
-            left.Margin = new Padding(0, 4, 0, 0);
-            used.Margin = new Padding(0, 8, 0, 2);
-            Body.Controls.AddRange([child, left, caption, used, until, Request]);
+            left.Margin = new Padding(0, 4, 0, 8);
+            Body.Controls.AddRange([child, left, used, until, Request]);
             Deactivate += (_, _) =>
             {
                 hiddenAt = DateTime.UtcNow;
@@ -295,19 +294,20 @@ internal static class Tray
             Show();
             PlaceNearTray();
             Activate();
-            ActiveControl = null; // Keep the reason placeholder visible until the box is clicked.
+            ActiveControl = null;
         }
 
         internal void Show(TrayStatus status)
         {
             child.Text = status.Child;
-            left.Text = status.Locked ? "Time's up" : status.LeftMinutes is { } minutes ? TrayStatus.Duration(minutes) : "No limit";
-            caption.Text = status.Locked ? "" : status.LeftMinutes is null ? "today" : "left";
+            left.Text = status.Locked ? "Time's up" :
+                status is { DailyLeftMinutes: not null, LeftMinutes: { } minutes } ?
+                    $"{TrayStatus.Duration(minutes)} left" : "No daily limit";
             used.Text = $"Used today: {TrayStatus.Duration(status.UsedMinutes)}";
             until.Text = status.AllowedUntil is { } end ? $"Allowed until {TrayStatus.Clock(end)}" : "";
             until.Visible = until.Text.Length > 0;
             Request.Show(status.Request, status.CanRequest);
-            var low = status.LeftMinutes <= 10 ? "warn" : null;
+            var low = status.DailyLeftMinutes is not null && status.LeftMinutes <= 10 ? "warn" : null;
             if (!Equals(left.Tag, low))
             {
                 left.Tag = low;

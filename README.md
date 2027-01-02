@@ -169,7 +169,7 @@ Use a test child, a separate administrator, and the virtual machine's Windows
 console, not Remote Desktop. Start with a short daily limit and two displays.
 
 1. Reach the limit. The "time's up" desktop covers both displays and shows the
-   next unlock without signing the child out. After `Ctrl+Alt+Delete` and Task
+   next local unlock time without signing the child out. After `Ctrl+Alt+Delete` and Task
    Manager, it returns over the normal desktop. Ending the lock screen or tray
    process in Task Manager brings it back within about 5 seconds.
 2. From the lock screen, deny one request and the child stays locked; approve
@@ -185,9 +185,9 @@ console, not Remote Desktop. Start with a short daily limit and two displays.
 5. The administrator sees the normal desktop while the child is locked, is not
    charged time, and is not enforced even when configured as the mapped
    account.
-6. With more than 10 minutes left, the tray tooltip and panel work, a request
-   with a reason shows the reason on the phone and "Waiting for approval" in
-   the panel, and the 10, 5 and 1 minute warnings appear without taking focus,
+6. With more than 10 minutes left, the tray tooltip and panel work. A request
+   shows "Waiting for approval" and any reason on both child screens while
+   pending. The 10, 5 and 1 minute warnings appear without taking focus,
    hide after about 15 seconds, and can send a request.
 
 ### Recovery

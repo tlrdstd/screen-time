@@ -109,11 +109,11 @@ internal static class Screen
         return failed ? 1 : 0;
     }
 
-    // Full-screen and minimal: the heading, a countdown to the next scheduled unlock, and the request area.
+    // Full-screen and minimal: the heading, the next scheduled unlock, and the request area.
     private sealed class LockWindow : Form
     {
         private static readonly Theme Look = Theme.Dark with { Back = Color.FromArgb(20, 20, 24), Surface = Color.FromArgb(46, 46, 52) };
-        private readonly Label unlock = Theme.Label(24, tag: "subtle", display: true);
+        private readonly Label unlock = Theme.Label(22, tag: "subtle", display: true);
         private readonly RequestArea request = new(1.6f);
         private readonly TableLayoutPanel layout = new() { AutoSize = true, ColumnCount = 1 };
         private bool closing;
@@ -128,7 +128,8 @@ internal static class Screen
             TopMost = true;
             var heading = Theme.Label(56, FontStyle.Bold, display: true);
             heading.Text = "Time's up";
-            unlock.Margin = new Padding(0, 0, 0, 36);
+            heading.Margin = new Padding(0, 0, 0, 8);
+            unlock.Margin = new Padding(0, 0, 0, 26);
             request.Since = since;
             request.Ask += (minutes, reason) => ask(minutes, reason);
             // Center every line of the column; the reason box is the widest control and sets its width.
@@ -145,7 +146,6 @@ internal static class Screen
             Look.Apply(this);
             layout.SizeChanged += (_, _) => Center();
             Resize += (_, _) => Center();
-            // Keep the reason placeholder visible until the box is clicked.
             Shown += (_, _) => ActiveControl = null;
         }
 

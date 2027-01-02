@@ -243,14 +243,16 @@ var tests = new (string Name, Action Run)[]
         Check(denied.ResultSince(at) == denied.Result, "Result at the moment the view appeared");
         Check(denied.ResultSince(at.AddSeconds(1)) is null, "Stale result hidden from a newer view");
     }),
-    ("Lock screen countdown", () =>
+    ("Lock screen shows the next local unlock", () =>
     {
         System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
-        var screen = new ScreenStatus(monday.AddHours(7), new(), true);
-        Check(screen.Unlock(monday.AddSeconds(1)) == "Unlocks in 6:59:59", screen.Unlock(monday.AddSeconds(1)));
-        Check(screen.Unlock(monday.AddHours(-17)) == "Unlocks Monday 3:00 PM", screen.Unlock(monday.AddHours(-17)));
-        Check(screen.Unlock(monday.AddHours(7)) == "" && (screen with { NextUnlock = null }).Unlock(monday) == "",
-            "No countdown when due or unscheduled");
+        var next = monday.Date.AddHours(7);
+        var screen = new ScreenStatus(next, new(), true);
+        Check(screen.Unlock(next.AddHours(-1)) == "Unlocks at 7:00 AM", "Same day");
+        Check(screen.Unlock(next.Date.AddMinutes(-1)) == "Unlocks at 7:00 AM tomorrow", "Tomorrow across midnight");
+        Check(screen.Unlock(next.AddDays(-2)) == "Unlocks at 7:00 AM on Monday", "Later weekday");
+        Check((screen with { NextUnlock = null }).Unlock(monday) == "No unlock scheduled", "No opening");
+        Check(screen.Unlock(next) == "Unlocking soon", "Opening is due");
     }),
     ("Decisions must match an unexpired outstanding request", () =>
     {
