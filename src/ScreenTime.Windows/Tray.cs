@@ -106,7 +106,7 @@ internal static class Tray
                     sending = null;
                 status = next;
                 if (TrayStatus.Warning(previousLeft, next) is not null)
-                    warning.ShowWarning(next.LeftMinutes!.Value);
+                    warning.ShowWarning(next);
                 previousLeft = next.LeftMinutes;
                 Refresh();
             }
@@ -279,19 +279,25 @@ internal static class Tray
             {
                 switch (control)
                 {
+                    // Request buttons send on one click; while disabled they become outlined and faint.
                     case Button { Tag: "accent" } button:
-                        button.BackColor = theme.Accent;
-                        button.ForeColor = theme.AccentText;
+                        button.BackColor = button.Enabled ? theme.Accent : theme.Back;
+                        button.ForeColor = button.Enabled ? theme.AccentText : theme.Subtle;
+                        button.FlatAppearance.BorderSize = button.Enabled ? 0 : 1;
+                        button.FlatAppearance.BorderColor = theme.Surface;
                         break;
                     case ButtonBase button:
-                        var chosen = button is RadioButton { Checked: true };
-                        button.BackColor = chosen ? theme.Accent : theme.Surface;
-                        button.ForeColor = chosen ? theme.AccentText : theme.Text;
-                        button.FlatAppearance.CheckedBackColor = theme.Accent;
+                        button.BackColor = theme.Surface;
+                        button.ForeColor = theme.Text;
                         break;
                     case TextBox box:
                         box.BackColor = theme.Surface;
                         box.ForeColor = theme.Text;
+                        break;
+                    case ReasonFrame frame:
+                        frame.BackColor = theme.Surface;
+                        frame.Border = theme.Subtle;
+                        frame.Invalidate();
                         break;
                     default:
                         control.BackColor = theme.Back;
@@ -317,20 +323,53 @@ internal static class Tray
         private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
     }
 
-    // Reason box, minute choices and request status, shared by the panel and the warning.
+    // A padded, rounded frame around the borderless reason box.
+    private sealed class ReasonFrame : Panel
+    {
+        internal Color Border;
+
+        internal ReasonFrame(TextBox box)
+        {
+            Padding = new Padding(10, 7, 10, 7);
+            Margin = new Padding(0, 6, 0, 4);
+            Width = 300;
+            Height = box.PreferredHeight + Padding.Vertical;
+            box.BorderStyle = BorderStyle.None;
+            box.Dock = DockStyle.Fill;
+            Controls.Add(box);
+            DoubleBuffered = true;
+            ResizeRedraw = true;
+            Click += (_, _) => box.Focus();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using var pen = new Pen(Border);
+            using var path = new GraphicsPath();
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            const int d = 8;
+            path.AddArc(r.X, r.Y, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            e.Graphics.DrawPath(pen, path);
+        }
+    }
+
+    // Reason box, one-click minute buttons and request status, shared by the panel and the warning.
     private sealed class RequestArea : TableLayoutPanel
     {
-        private readonly TextBox reason = new()
-        {
-            PlaceholderText = "Reason (optional)", MaxLength = 100, Width = 300, BorderStyle = BorderStyle.FixedSingle,
-            Margin = new Padding(0, 6, 0, 4)
-        };
+        internal readonly TextBox Reason = new() { PlaceholderText = "Reason (optional)", MaxLength = 100 };
         private readonly FlowLayoutPanel choices = new() { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
         private readonly Label status = Text(10, subtle: true);
-        private int selected = 30;
+        private string? hiddenResult;
+        private bool? wasEnabled;
         internal event Action<int, string>? Ask;
 
-        internal RequestArea(bool quick)
+        internal RequestArea()
         {
             AutoSize = true;
             ColumnCount = 1;
@@ -338,50 +377,35 @@ internal static class Tray
             status.MaximumSize = new Size(300, 0);
             Controls.Add(Text(11, FontStyle.Bold));
             Controls[0].Text = "Request more time";
-            Controls.Add(reason);
+            Controls.Add(new ReasonFrame(Reason));
             foreach (var minutes in new[] { 15, 30, 60 })
             {
-                if (quick)
-                {
-                    var button = Popup.Flat(new Button { Text = $"{minutes} min" });
-                    button.Click += (_, _) => Send(minutes);
-                    choices.Controls.Add(button);
-                }
-                else
-                {
-                    var radio = Popup.Flat(new RadioButton
-                    {
-                        Text = $"{minutes} min", Appearance = Appearance.Button, Checked = minutes == selected,
-                        TextAlign = ContentAlignment.MiddleCenter
-                    });
-                    radio.CheckedChanged += (_, _) =>
-                    {
-                        if (radio.Checked)
-                            selected = minutes;
-                        (FindForm() as Popup)?.ApplyTheme();
-                    };
-                    choices.Controls.Add(radio);
-                }
-            }
-            if (!quick)
-            {
-                var send = Popup.Flat(new Button { Text = "Send", Tag = "accent" });
-                send.Click += (_, _) => Send(selected);
-                choices.Controls.Add(send);
+                var button = Popup.Flat(new Button { Text = $"{minutes} min", Tag = "accent" });
+                button.Click += (_, _) => Ask?.Invoke(minutes, Reason.Text);
+                choices.Controls.Add(button);
             }
             Controls.Add(choices);
             Controls.Add(status);
         }
 
-        private void Send(int minutes) => Ask?.Invoke(minutes, reason.Text);
+        // Hide an earlier request's result until something new happens.
+        internal void ForgetResult(TrayStatus value) => hiddenResult = value.Pending ? null : value.RequestStatus;
 
         internal void Show(TrayStatus value, int? sending)
         {
             var enabled = value.CanRequest && sending is null;
-            reason.Enabled = choices.Enabled = enabled;
+            Reason.Enabled = choices.Enabled = enabled;
+            if (wasEnabled != enabled)
+            {
+                wasEnabled = enabled;
+                (FindForm() as Popup)?.ApplyTheme();
+            }
             if (value.Pending)
-                reason.Text = "";
-            status.Text = sending is { } minutes ? $"Sending request for {minutes} minutes..." : value.RequestStatus;
+                Reason.Text = "";
+            if (hiddenResult is not null && (value.Pending || sending is not null || value.RequestStatus != hiddenResult))
+                hiddenResult = null;
+            status.Text = sending is { } minutes ? $"Sending request for {minutes} minutes..." :
+                hiddenResult is null ? value.RequestStatus : "";
             status.Visible = status.Text.Length > 0;
         }
     }
@@ -392,7 +416,7 @@ internal static class Tray
             caption = Text(10, subtle: true), used = Text(10), until = Text(10);
         private DateTime hiddenAt;
         private bool low;
-        internal RequestArea Request { get; } = new(quick: false);
+        internal RequestArea Request { get; } = new();
 
         internal StatusPanel()
         {
@@ -421,6 +445,7 @@ internal static class Tray
             Show();
             PlaceNearTray();
             Activate();
+            ActiveControl = null; // Keep the reason placeholder visible until the box is clicked.
         }
 
         internal void Show(TrayStatus status, int? sending)
@@ -448,10 +473,16 @@ internal static class Tray
         private readonly Label title = Text(18, FontStyle.Bold, display: true);
         private readonly System.Windows.Forms.Timer hide = new() { Interval = 1000 };
         private DateTime shownAt;
-        internal RequestArea Request { get; } = new(quick: true);
+        internal RequestArea Request { get; } = new();
 
         internal WarningPopup()
         {
+            TopMost = false;
+            Request.Reason.MouseDown += (_, _) =>
+            {
+                Activate();
+                Request.Reason.Focus();
+            };
             var dismiss = Flat(new Button { Text = "Dismiss" });
             dismiss.Margin = new Padding(0, 8, 0, 0);
             dismiss.Click += (_, _) => Hide();
@@ -465,14 +496,27 @@ internal static class Tray
             ApplyTheme();
         }
 
-        // Don't take focus from whatever the child is doing.
+        // Don't take focus from whatever the child is doing. WinForms activates TopMost forms when showing them,
+        // so stay topmost through the window style instead, and activate only when the reason box is clicked.
         protected override bool ShowWithoutActivation => true;
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var parameters = base.CreateParams;
+                parameters.ExStyle |= 0x08000008; // WS_EX_NOACTIVATE | WS_EX_TOPMOST
+                return parameters;
+            }
+        }
 
         protected override Color ColorFor(Control control, Theme theme) =>
             control == title ? theme.Warn : base.ColorFor(control, theme);
 
-        internal void ShowWarning(int minutes)
+        internal void ShowWarning(TrayStatus status)
         {
+            var minutes = status.LeftMinutes!.Value;
+            Request.ForgetResult(status);
             title.Text = minutes == 1 ? "1 minute left" : $"{minutes} minutes left";
             shownAt = DateTime.UtcNow;
             PlaceNearTray();

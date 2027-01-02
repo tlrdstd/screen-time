@@ -214,7 +214,12 @@ internal static class Screen
                 buttons.Controls.Add(button);
             }
             note.Font = new Font(Font.FontFamily, 16);
-            layout.Controls.AddRange([heading, reason, schedule, prompt, note, buttons, request]);
+            // The box has focus when shown, which hides its placeholder, so label it too.
+            var noteLabel = CreateLabel(14);
+            noteLabel.Text = "Reason (optional)";
+            noteLabel.Margin = new Padding(0, 14, 0, 0);
+            note.Margin = new Padding(0, 4, 0, 6);
+            layout.Controls.AddRange([heading, reason, schedule, prompt, noteLabel, note, buttons, request]);
             Controls.Add(layout);
             layout.SizeChanged += (_, _) => Center();
             Resize += (_, _) => Center();
