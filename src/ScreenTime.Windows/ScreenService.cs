@@ -77,20 +77,19 @@ internal sealed class ScreenService : ServiceBase
         var trayWarnAfter = DateTime.MinValue;
         TimeRequest? pending = null;
         var pendingWhileLocked = false;
-        var statusUntil = 0d;
-        var requestStatus = "";
+        RequestResult? result = null;
         var requestAcknowledgements = 0;
         UsageSample previous = default;
         var launchAfter = 0d;
-        DateTime? lastLock = saved.Usage.ManualLock;
 
-        // Clears the pending request and tells Home Assistant how it ended.
-        void Resolve(string type, int? minutes = null)
+        // Clears the pending request, tells Home Assistant how it ended, and records what the child sees.
+        void Resolve(string type, RequestOutcome? outcome = null, int minutes = 0)
         {
+            var now = DateTimeOffset.UtcNow;
             if (pending is not null)
-                broker.Event(RequestEvent.For(type, pending, DateTimeOffset.UtcNow, minutes));
+                broker.Event(RequestEvent.For(type, pending, now, type == "approved" ? minutes : null));
             pending = null;
-            statusUntil = Clock() + 120;
+            result = outcome is { } shown ? new(shown, minutes, now) : null;
         }
 
         // Requests come from the lock screen or the tray; only one can be pending.
@@ -105,13 +104,9 @@ internal sealed class ScreenService : ServiceBase
                 pending = request;
                 pendingWhileLocked = locked;
                 broker.Event(RequestEvent.For("requested", request, request.Requested));
-                requestStatus = $"Requested {asked.Minutes} minutes. Waiting for approval.";
             }
             else
-            {
-                requestStatus = "Home Assistant is unavailable.";
-                statusUntil = Clock() + 120;
-            }
+                result = new(RequestOutcome.Unavailable, 0, DateTimeOffset.UtcNow);
         }
 
         void Save()
@@ -147,10 +142,9 @@ internal sealed class ScreenService : ServiceBase
                 policy.RecordUsage(previous, sample);
 
                 if (pending is not null && now >= pending.Expires)
-                {
-                    Resolve("expired");
-                    requestStatus = "Request expired.";
-                }
+                    Resolve("expired", RequestOutcome.Expired);
+                if (result is not null && now - result.At >= RequestState.ResultLifetime)
+                    result = null;
                 for (var i = 0; i < 32 && broker.TryRead(out var message); i++)
                 {
                     try
@@ -165,17 +159,16 @@ internal sealed class ScreenService : ServiceBase
                                 Save();
                                 break;
                             case "lock" when message.Payload == "LOCK" && policy.Rules is not null:
-                                policy.Lock(wall);
+                                policy.Lock();
                                 Resolve("cancelled");
-                                requestStatus = "";
+                                Save();
                                 break;
                             case "grant" when int.TryParse(message.Payload, NumberStyles.None,
                                 CultureInfo.InvariantCulture, out var minutes) && minutes is >= 0 and <= Messages.MaxGrantMinutes:
                                 if (minutes > 0 && policy.Rules is not null)
                                 {
                                     policy.Grant(minutes);
-                                    requestStatus = $"Approved {minutes} minutes.";
-                                    Resolve("cancelled");
+                                    Resolve("cancelled", RequestOutcome.Approved, minutes);
                                     Save();
                                 }
                                 break;
@@ -185,8 +178,10 @@ internal sealed class ScreenService : ServiceBase
                                     policy.Grant(answer.Minutes);
                                     Save();
                                 }
-                                requestStatus = answer.Approved ? $"Approved {answer.Minutes} minutes." : "Denied.";
-                                Resolve(answer.Approved ? "approved" : "denied", answer.Approved ? answer.Minutes : null);
+                                if (answer.Approved)
+                                    Resolve("approved", RequestOutcome.Approved, answer.Minutes);
+                                else
+                                    Resolve("denied", RequestOutcome.Denied);
                                 break;
                             case "decision":
                                 break;
@@ -205,6 +200,7 @@ internal sealed class ScreenService : ServiceBase
                 }
 
                 var shouldLock = policy.ShouldLock(wall);
+                var requestState = new RequestState(pending?.Minutes, result, broker.Available);
                 var wantHelper = session is not null && shouldLock;
                 if (helper is not null)
                 {
@@ -242,10 +238,7 @@ internal sealed class ScreenService : ServiceBase
                         else
                             requestAcknowledgements++;
                     }
-                    var reason = policy.Usage.ManualLock is not null ? "Locked by a parent." :
-                        policy.Rules?.Allows(wall) == true ? "Daily limit reached." : "Outside allowed hours.";
-                    helper.SetStatus(new ScreenStatus(config.Child, reason, shouldLock ? policy.NextUnlock(wall) : null,
-                        !broker.Available && requestStatus.Length == 0 ? "Home Assistant is unavailable." : requestStatus,
+                    helper.SetStatus(new ScreenStatus(shouldLock ? policy.NextUnlock(wall) : null, requestState,
                         shouldLock && pending is null && broker.Available, requestAcknowledgements));
                 }
                 // The tray runs for the whole child session, including while Windows or the lock screen is showing.
@@ -287,27 +280,19 @@ internal sealed class ScreenService : ServiceBase
                     tray.SetStatus(new TrayStatus(config.Child, (int)(policy.Usage.Used / 60),
                         policy.DailyUnlimited ? null : (int)Math.Ceiling(policy.Remaining / 60),
                         left is { } seconds ? (int)Math.Ceiling(seconds / 60) : null,
-                        shouldLock ? null : policy.Rules?.AllowedUntil(wall), shouldLock,
-                        !broker.Available && requestStatus.Length == 0 ? "Home Assistant is unavailable." : requestStatus,
-                        pending is null && broker.Available && policy.Rules is not null, pending is not null,
-                        requestAcknowledgements));
+                        shouldLock ? null : policy.Rules?.AllowedUntil(wall), shouldLock, requestState,
+                        pending is null && broker.Available && policy.Rules is not null, requestAcknowledgements));
                 }
                 // A lock screen request is moot once the screen unlocks; a tray request stays pending.
                 if (!shouldLock && pending is not null && pendingWhileLocked)
-                {
                     Resolve("cancelled");
-                    requestStatus = "";
-                }
-                if (pending is null && clock >= statusUntil)
-                    requestStatus = "";
                 previous = shouldLock || helper is not null ? sample with { Session = null } : sample;
                 broker.SetState(policy.Usage.Used, policy.Remaining,
                     helper is { Ready: true } && session == helper.Session, pending);
-                if (clock - lastSave >= 5 || lastLock != policy.Usage.ManualLock)
+                if (clock - lastSave >= 5)
                 {
                     Save();
                     lastSave = clock;
-                    lastLock = policy.Usage.ManualLock;
                 }
                 if (!reportedStart)
                 {

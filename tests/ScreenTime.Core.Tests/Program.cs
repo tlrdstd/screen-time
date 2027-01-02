@@ -65,26 +65,29 @@ var tests = new (string Name, Action Run)[]
         Check(straddling.Usage.Used == 0.25 && straddling.Usage.Regular == 0.25,
             "The portion after midnight counts on the new day only");
     }),
-    ("Manual lock overrides extra time until the next opening", () =>
+    ("Lock now ends the day's screen time", () =>
     {
         var policy = Start();
+        policy.Count(monday, 30);
         policy.Grant(30);
-        policy.Lock(monday.AddMinutes(1));
-        Check(policy.ShouldLock(monday.AddMinutes(2)) && policy.Usage.Extra == 0, "Lock supersedes prior grant");
-        var nextBlock = monday.AddHours(7);
-        Check(policy.NextUnlock(monday.AddMinutes(2)) == nextBlock, "Next configured opening");
-        policy.Advance(nextBlock.AddTicks(-1));
-        Check(policy.ShouldLock(nextBlock.AddTicks(-1)), "Still locked just before opening");
-        policy.Advance(nextBlock);
-        Check(!policy.ShouldLock(nextBlock), "Manual lock expires at opening");
+        policy.Lock();
+        Check(policy.ShouldLock(monday.AddMinutes(1)) && policy.Remaining == 0, "Lock ends regular and extra time");
+        Check(policy.NextUnlock(monday.AddMinutes(1)) == tuesday, "Later openings today stay locked");
+        policy.Grant(20);
+        Check(!policy.ShouldLock(monday.AddMinutes(1)) && policy.Remaining == 20 * 60,
+            "A grant after Lock now gives exactly its minutes");
+        policy.Count(monday.AddMinutes(1), 20 * 60);
+        Check(policy.ShouldLock(monday.AddMinutes(21)), "Locked again when the grant runs out");
+        policy.Advance(tuesday);
+        Check(!policy.ShouldLock(tuesday) && policy.Remaining == 60, "The next day starts fresh");
     }),
-    ("A new grant clears manual lock and is spent outside allowed hours", () =>
+    ("A new grant clears Lock now and is spent outside allowed hours", () =>
     {
         var policy = Start();
         var afterHours = monday.AddHours(10);
-        policy.Lock(afterHours);
+        policy.Lock();
         policy.Grant(15);
-        Check(policy.Usage.ManualLock is null && !policy.ShouldLock(afterHours), "Grant clears lock immediately");
+        Check(!policy.ShouldLock(afterHours), "Grant clears lock immediately");
         policy.Count(afterHours, 899.75);
         Check(policy.Usage.Extra == 0.25 && policy.Usage.Regular == 0, "Only the grant is spent outside hours");
         policy.Count(afterHours, 0.25);
@@ -119,11 +122,8 @@ var tests = new (string Name, Action Run)[]
             "sunday":[{"from":"02:00:00","to":"02:15:00"},{"from":"02:30:00","to":"03:30:00"}]
             """))!;
         var policy = new Policy(dstRules, new(DateOnly.FromDateTime(before)), zone);
-        policy.Lock(before.AddMinutes(-1));
-        policy.Advance(before);
         Check(policy.ShouldLock(before) && policy.NextUnlock(before) == after, "First reachable opening is 3 a.m.");
-        policy.Advance(after);
-        Check(!policy.ShouldLock(after) && policy.Usage.ManualLock is null, "Lock expires at the reachable opening");
+        Check(!policy.ShouldLock(after), "Unlocked at the reachable opening");
         Check(policy.ShouldLock(after.AddMinutes(30)), "The local end remains exclusive");
     }),
     ("Releases are newer only with complete verified downloads", () =>
@@ -153,23 +153,40 @@ var tests = new (string Name, Action Run)[]
         Check(always.SecondsLeft(monday) is null, "No upcoming lock");
         policy.Grant(15);
         Check(policy.SecondsLeft(monday.AddHours(2)) == 900, "Extra time outside allowed hours");
-        policy.Lock(monday);
+        policy.Lock();
         Check(policy.SecondsLeft(monday) == 0, "Locked");
     }),
     ("Tray text and warnings", () =>
     {
         System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
-        var status = new TrayStatus("Example Child", 80, 38, 38, monday.Date.AddHours(20), false, "", true, false, 0);
+        var status = new TrayStatus("Example Child", 80, 38, 38, monday.Date.AddHours(20), false, new(), true, 0);
         Check(status.Tooltip == "38 min left today \u00b7 allowed until 8:00 PM", status.Tooltip);
         Check((status with { DailyLeftMinutes = null }).Tooltip == "Unlimited until 8:00 PM", "Unlimited");
         Check((status with { DailyLeftMinutes = null, AllowedUntil = null }).Tooltip == "No limit today", "No limit");
         Check(TrayStatus.Duration(80) == "1 h 20 min" && TrayStatus.Duration(120) == "2 h", "Durations");
         int? Warn(int? before, int? left, bool pending = false) =>
-            TrayStatus.Warning(before, status with { LeftMinutes = left, Pending = pending });
+            TrayStatus.Warning(before, status with { LeftMinutes = left, Request = new(pending ? 15 : null) });
         Check(Warn(11, 10) == 10 && Warn(6, 5) == 5 && Warn(2, 1) == 1, "Each threshold");
         Check(Warn(12, 4) == 5, "Skipped thresholds show the nearest one");
         Check(Warn(10, 10) is null && Warn(null, 4) is null, "Only when crossing");
         Check(Warn(11, 10, pending: true) is null && Warn(11, null) is null, "Not while pending or unlimited");
+    }),
+    ("Request status ignores results from before a view appeared", () =>
+    {
+        var at = new DateTimeOffset(monday, TimeSpan.Zero);
+        var denied = new RequestState(Result: new(RequestOutcome.Denied, 30, at));
+        Check(denied.ResultSince(at.AddSeconds(-1)) == denied.Result, "Result after the view appeared");
+        Check(denied.ResultSince(at) == denied.Result, "Result at the moment the view appeared");
+        Check(denied.ResultSince(at.AddSeconds(1)) is null, "Stale result hidden from a newer view");
+    }),
+    ("Lock screen countdown", () =>
+    {
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+        var screen = new ScreenStatus(monday.AddHours(7), new(), true, 0);
+        Check(screen.Unlock(monday.AddSeconds(1)) == "Unlocks in 6:59:59", screen.Unlock(monday.AddSeconds(1)));
+        Check(screen.Unlock(monday.AddHours(-17)) == "Unlocks Monday 3:00 PM", screen.Unlock(monday.AddHours(-17)));
+        Check(screen.Unlock(monday.AddHours(7)) == "" && (screen with { NextUnlock = null }).Unlock(monday) == "",
+            "No countdown when due or unscheduled");
     }),
     ("Decisions must match an unexpired outstanding request", () =>
     {

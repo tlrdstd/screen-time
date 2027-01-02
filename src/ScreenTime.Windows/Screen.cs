@@ -61,6 +61,7 @@ internal static class Screen
         Application.EnableVisualStyles();
         using var app = new ApplicationContext();
         var views = new List<LockWindow>();
+        var since = DateTimeOffset.UtcNow;
         var read = reader.ReadLineAsync(stopping.Token).AsTask();
         ScreenStatus? status = null;
         int? sendingMinutes = null;
@@ -106,7 +107,7 @@ internal static class Screen
                 {
                     foreach (var monitor in System.Windows.Forms.Screen.AllScreens)
                     {
-                        var view = new LockWindow((minutes, reason) =>
+                        var view = new LockWindow(since, (minutes, reason) =>
                         {
                             if (sendingMinutes is not null || write is not null || status?.CanRequest != true)
                                 return;
@@ -169,57 +170,45 @@ internal static class Screen
         return failed ? 1 : 0;
     }
 
+    // Full-screen and minimal: the heading, a countdown to the next scheduled unlock, and the request area.
     private sealed class LockWindow : Form
     {
-        private readonly Label reason = CreateLabel(22), schedule = CreateLabel(20), request = CreateLabel(18);
-        private readonly TextBox note = new()
-        {
-            PlaceholderText = "Reason (optional)", MaxLength = 100, Width = 520, Anchor = AnchorStyles.None,
-            Margin = new Padding(0, 14, 0, 6), BackColor = Color.FromArgb(40, 40, 40), ForeColor = Color.White,
-            BorderStyle = BorderStyle.FixedSingle
-        };
-        private readonly FlowLayoutPanel buttons = new() { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.None };
+        private static readonly Theme Look = Theme.Dark with { Back = Color.FromArgb(20, 20, 24), Surface = Color.FromArgb(46, 46, 52) };
+        private readonly Label unlock = Theme.Label(24, tag: "subtle", display: true);
+        private readonly RequestArea request = new(1.6f);
         private readonly TableLayoutPanel layout = new() { AutoSize = true, ColumnCount = 1 };
         private bool closing;
 
-        internal LockWindow(Action<int, string?> ask)
+        internal LockWindow(DateTimeOffset since, Action<int, string?> ask)
         {
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            AutoScaleMode = AutoScaleMode.Dpi;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
             TopMost = true;
-            BackColor = Color.Black;
-            ForeColor = Color.White;
-            var heading = CreateLabel(48, FontStyle.Bold);
+            var heading = Theme.Label(56, FontStyle.Bold, display: true);
             heading.Text = "Time's up";
-            var prompt = CreateLabel(22);
-            prompt.Text = "Request more time";
-            prompt.Margin = new Padding(0, 26, 0, 0);
-            foreach (var minutes in new[] { 15, 30, 60 })
+            unlock.Margin = new Padding(0, 0, 0, 36);
+            request.Since = since;
+            request.Ask += (minutes, reason) => ask(minutes, reason);
+            // Center every line of the column; the reason box is the widest control and sets its width.
+            heading.Anchor = unlock.Anchor = AnchorStyles.Top;
+            foreach (Control control in request.Controls)
             {
-                var button = new Button { Text = $"{minutes} minutes", AutoSize = true, Margin = new Padding(5),
-                    Padding = new Padding(12, 8, 12, 8), Font = new Font(Font.FontFamily, 18),
-                    BackColor = Color.White, ForeColor = Color.Black, UseVisualStyleBackColor = false };
-                button.Click += (_, _) => ask(minutes, note.Text);
-                buttons.Controls.Add(button);
+                control.Anchor = AnchorStyles.Top;
+                if (control is Label label)
+                    label.TextAlign = ContentAlignment.TopCenter;
             }
-            note.Font = new Font(Font.FontFamily, 16);
-            // The box has focus when shown, which hides its placeholder, so label it too.
-            var noteLabel = CreateLabel(14);
-            noteLabel.Text = "Reason (optional)";
-            noteLabel.Margin = new Padding(0, 14, 0, 0);
-            note.Margin = new Padding(0, 4, 0, 6);
-            layout.Controls.AddRange([heading, reason, schedule, prompt, noteLabel, note, buttons, request]);
+            layout.Controls.AddRange([heading, unlock, request]);
             Controls.Add(layout);
+            BackColor = Look.Back;
+            Look.Apply(this);
             layout.SizeChanged += (_, _) => Center();
             Resize += (_, _) => Center();
+            // Keep the reason placeholder visible until the box is clicked.
+            Shown += (_, _) => ActiveControl = null;
         }
-
-        private static Label CreateLabel(float size, FontStyle style = FontStyle.Regular) => new()
-        {
-            AutoSize = true, Anchor = AnchorStyles.None, ForeColor = Color.White,
-            Font = new Font(SystemFonts.MessageBoxFont!.FontFamily, size, style)
-        };
 
         private void Center() => layout.Location =
             new((ClientSize.Width - layout.Width) / 2, (ClientSize.Height - layout.Height) / 2);
@@ -238,11 +227,8 @@ internal static class Screen
 
         internal void Update(ScreenStatus status, bool writable, int? sendingMinutes)
         {
-            reason.Text = status.Reason.Length > 0 ? $"{status.Child}: {status.Reason}" : status.Child;
-            schedule.Text = status.NextUnlock is { } next ? $"Next scheduled unlock: {next:g}" :
-                status.Reason.Length > 0 ? "No automatic unlock is scheduled." : "";
-            request.Text = sendingMinutes is { } minutes ? $"Sending request for {minutes} minutes..." : status.RequestStatus;
-            buttons.Enabled = note.Enabled = writable && sendingMinutes is null && status.CanRequest;
+            unlock.Text = status.Unlock(DateTime.Now);
+            request.Show(status.Request, writable && status.CanRequest, sendingMinutes);
         }
     }
 }
