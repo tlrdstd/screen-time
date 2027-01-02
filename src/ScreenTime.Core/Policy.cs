@@ -84,16 +84,10 @@ public sealed record Rules(int DailyMinutes, Dictionary<DayOfWeek, Window[]> Wee
                     var end = (date + window.To).AddTicks(-1);
                     if (IsSkipped(end, timeZone))
                         continue;
-                    // Find the first reachable instant inside a window that starts in a clock gap.
-                    while (end.Ticks - start.Ticks > 1)
-                    {
-                        var middle = start.AddTicks((end.Ticks - start.Ticks) / 2);
-                        if (IsSkipped(middle, timeZone))
-                            start = middle;
-                        else
-                            end = middle;
-                    }
-                    start = end;
+                    // Clock gaps end on a whole minute, so step to the first reachable minute.
+                    start = new DateTime(start.Ticks - start.Ticks % TimeSpan.TicksPerMinute);
+                    while (IsSkipped(start, timeZone))
+                        start = start.AddMinutes(1);
                 }
                 if (start > after)
                     return start;

@@ -149,8 +149,6 @@ internal sealed class ScreenService : ServiceBase
                 pending = request;
                 pendingWhileLocked = locked;
                 broker.Event(RequestEvent.For("requested", request, request.Requested));
-                Program.Log($"Published screen time request {request.Id} for {asked.Minutes} minutes" +
-                    $" from the {(locked ? "lock screen" : "tray")}.", EventLogEntryType.Information);
                 requestStatus = $"Requested {asked.Minutes} minutes. Waiting for approval.";
             }
             else
@@ -279,8 +277,7 @@ internal sealed class ScreenService : ServiceBase
                         helper = null;
                     }
                 }
-                if (wantHelper && helper is null && awake >= launchAfter &&
-                    Sessions.EligibleConsole(child) == session)
+                if (wantHelper && helper is null && awake >= launchAfter)
                 {
                     try
                     {

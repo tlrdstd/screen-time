@@ -78,12 +78,10 @@ framework-dependent; it does not bundle a runtime.
    notification automation. Check the configuration under
    [Developer tools](http://homeassistant.local:8123/developer-tools/yaml) and
    restart Home Assistant. To upgrade, replace the file, keep those edits, and
-   restart. If you used the earlier `approve-time.yaml` blueprint, delete its
-   automations and the blueprint so parents don't get two notifications.
+   restart.
 5. After Windows connects, its nine discovered entities appear on its MQTT device
    page as `*.screen_time_<device>_*`, where `<device>` is the deviceId with `-`
-   replaced by `_` (entities discovered by older versions keep their original
-   IDs; rename them in Home Assistant to match). Create a dashboard with the URL
+   replaced by `_`. Create a dashboard with the URL
    `screen-time`, open its raw configuration editor, and paste
    [dashboard.yaml](home-assistant/dashboard.yaml). Keep the usage sensor,
    lock-state sensor and pending-request sensor in the Home Assistant recorder.
@@ -228,5 +226,3 @@ not running and reporting its version within 60 seconds, the updater restores
 `app.previous` and does not offer that version again. Older versions are never
 installed. To install automatically, add an automation that runs
 `update.install` on the update entity when its state changes to `on`.
-Validate an update and a rollback on the test virtual machine before using
-this on real child accounts.
