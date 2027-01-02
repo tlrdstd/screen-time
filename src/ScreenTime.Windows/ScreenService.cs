@@ -79,11 +79,11 @@ internal sealed class ScreenService : ServiceBase
         UsageSample previous = default;
 
         // Clears the pending request, tells Home Assistant how it ended, and records what the child sees.
-        void Resolve(string type, RequestOutcome? outcome = null, int minutes = 0)
+        void Resolve(string type, RequestOutcome? outcome = null, int minutes = 0, string? by = null)
         {
             var now = DateTimeOffset.UtcNow;
             if (pending is not null)
-                broker.Event(RequestEvent.For(type, pending, now, type == "approved" ? minutes : null));
+                broker.Event(RequestEvent.For(type, pending, now, type == "approved" ? minutes : null, by));
             pending = null;
             result = outcome is { } shown ? new(shown, minutes, now) : null;
         }
@@ -172,11 +172,11 @@ internal sealed class ScreenService : ServiceBase
                                 if (answer.Approved)
                                 {
                                     policy.Grant(answer.Minutes);
-                                    Resolve("approved", RequestOutcome.Approved, answer.Minutes);
+                                    Resolve("approved", RequestOutcome.Approved, answer.Minutes, answer.By);
                                     Save();
                                 }
                                 else
-                                    Resolve("denied", RequestOutcome.Denied);
+                                    Resolve("denied", RequestOutcome.Denied, by: answer.By);
                                 break;
                             case "install" when message.Payload == "install":
                                 updater.RequestInstall();

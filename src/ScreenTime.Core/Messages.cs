@@ -8,14 +8,15 @@ public sealed record TimeRequest(Guid Id, string Child, int Minutes, DateTimeOff
     public static TimeRequest Create(string child, int minutes, DateTimeOffset now, string? reason = null) =>
         new(Guid.NewGuid(), child, minutes, now, now.AddHours(1), Messages.CleanReason(reason));
 }
-public sealed record Decision(Guid Id, bool Approved, int Minutes);
+// By names the parent who decided, for Home Assistant history.
+public sealed record Decision(Guid Id, bool Approved, int Minutes, string? By = null);
 
-// Published for Home Assistant history; Minutes is the granted amount for approvals.
+// Published for Home Assistant history; Minutes is the granted amount for approvals and By the deciding parent.
 public sealed record RequestEvent(string Type, Guid Id, string Child, int Minutes, int RequestedMinutes,
-    string? Reason, DateTimeOffset Requested, DateTimeOffset At)
+    string? Reason, DateTimeOffset Requested, DateTimeOffset At, string? By = null)
 {
-    public static RequestEvent For(string type, TimeRequest request, DateTimeOffset at, int? minutes = null) =>
-        new(type, request.Id, request.Child, minutes ?? request.Minutes, request.Minutes, request.Reason, request.Requested, at);
+    public static RequestEvent For(string type, TimeRequest request, DateTimeOffset at, int? minutes = null, string? by = null) =>
+        new(type, request.Id, request.Child, minutes ?? request.Minutes, request.Minutes, request.Reason, request.Requested, at, by);
 }
 public enum RequestOutcome { Approved, Denied, Expired, Unavailable }
 public sealed record RequestResult(RequestOutcome Outcome, int Minutes, DateTimeOffset At);
@@ -93,7 +94,7 @@ public static class Messages
         return text.Length == 0 ? null : text.Length > 100 ? text[..100].TrimEnd() : text;
     }
 
-    private sealed record DecisionPayload(Guid? Id, bool? Approved, int? Minutes);
+    private sealed record DecisionPayload(Guid? Id, bool? Approved, int? Minutes, string? By);
 
     public static Decision? ReadDecision(string payload, TimeRequest? pending, DateTimeOffset now)
     {
@@ -103,6 +104,6 @@ public static class Messages
             return null;
         // An approval may grant a different amount than requested; without minutes it grants the request.
         var minutes = approved ? decision.Minutes ?? pending.Minutes : pending.Minutes;
-        return minutes is < 1 or > MaxGrantMinutes ? null : new(id, approved, minutes);
+        return minutes is < 1 or > MaxGrantMinutes ? null : new(id, approved, minutes, CleanReason(decision.By));
     }
 }
