@@ -333,7 +333,7 @@ internal static class Tray
                 Activate();
                 Request.Reason.Focus();
             };
-            var dismiss = new RoundButton("Dismiss", 10);
+            var dismiss = Theme.Button("Dismiss", 10);
             dismiss.Margin = new Padding(0, 8, 0, 0);
             dismiss.Click += (_, _) => Hide();
             Body.Controls.AddRange([title, Request, dismiss]);
