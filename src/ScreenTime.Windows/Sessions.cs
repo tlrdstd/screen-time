@@ -104,6 +104,36 @@ internal static class Sessions
         }
     }
 
+    // The tray runs as the signed-in child, not SYSTEM, because it shows ordinary windows on the child's desktop.
+    internal static Process StartTray(uint session, string pipe)
+    {
+        if (!WTSQueryUserToken(session, out var token))
+            throw new Win32Exception();
+        using (token)
+        {
+            if (!CreateEnvironmentBlock(out var environment, token, false))
+                throw new Win32Exception();
+            try
+            {
+                var exe = Environment.ProcessPath ?? throw new InvalidOperationException("Missing application path.");
+                var startup = new StartupInfo { Size = Marshal.SizeOf<StartupInfo>(), Desktop = @"winsta0\default" };
+                if (!CreateProcessAsUser(token, exe, new StringBuilder($"\"{exe}\" --tray {pipe}"), IntPtr.Zero,
+                        IntPtr.Zero, false, 0x400, environment, AppContext.BaseDirectory, ref startup, out var process))
+                    throw new Win32Exception();
+                try { return Process.GetProcessById(process.Id); }
+                finally
+                {
+                    CloseHandle(process.Thread);
+                    CloseHandle(process.Process);
+                }
+            }
+            finally
+            {
+                DestroyEnvironmentBlock(environment);
+            }
+        }
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct GroupList { internal uint Count; internal Group First; }
     [StructLayout(LayoutKind.Sequential)]
@@ -157,6 +187,10 @@ internal static class Sessions
         int impersonation, int type, out SafeAccessTokenHandle duplicate);
     [DllImport("advapi32", SetLastError = true)]
     private static extern bool SetTokenInformation(SafeAccessTokenHandle token, int kind, ref uint value, int length);
+    [DllImport("userenv", SetLastError = true)]
+    private static extern bool CreateEnvironmentBlock(out IntPtr environment, SafeAccessTokenHandle token, bool inherit);
+    [DllImport("userenv")]
+    private static extern bool DestroyEnvironmentBlock(IntPtr environment);
     [DllImport("advapi32", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool CreateProcessAsUser(SafeAccessTokenHandle token, string application,
         System.Text.StringBuilder command, IntPtr processAttributes, IntPtr threadAttributes, bool inherit,

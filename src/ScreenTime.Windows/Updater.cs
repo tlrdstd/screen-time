@@ -35,9 +35,11 @@ internal sealed class Updater(Broker broker) : IDisposable
             failed = File.Exists(failedPath) ? File.ReadAllText(failedPath).Trim() : null;
             for (var nextCheck = DateTime.UtcNow; ; await Task.Delay(TimeSpan.FromSeconds(1), token))
             {
-                if (DateTime.UtcNow >= nextCheck)
+                var install = Interlocked.Exchange(ref installRequested, 0) == 1;
+                // An install always re-checks so it never installs a stale cached release.
+                if (install || DateTime.UtcNow >= nextCheck)
                 {
-                    nextCheck = DateTime.UtcNow.AddHours(6);
+                    nextCheck = DateTime.UtcNow.AddHours(1);
                     try { latest = AppRelease.Parse(await http.GetStringAsync(LatestRelease, token)); }
                     catch (Exception e) when (!token.IsCancellationRequested)
                     {
@@ -45,7 +47,7 @@ internal sealed class Updater(Broker broker) : IDisposable
                     }
                     Publish(false);
                 }
-                if (Interlocked.Exchange(ref installRequested, 0) == 1 && Available is { } release)
+                if (install && Available is { } release)
                 {
                     try
                     {
