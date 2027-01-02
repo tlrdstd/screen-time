@@ -14,10 +14,10 @@ For Home Assistant schedules that span midnight, use one block on each day.
 When the clock moves forward for daylight saving time, a block entirely in the
 skipped hour does not open; a block that continues past the jump opens at the
 first reachable local time.
-Extra time is an active-use allowance: it clears a manual lock, can be used
-outside the schedule, and expires at midnight. **Lock now** clears any unused
-extra time and lasts until the next configured schedule block starts or a new
-grant arrives. The daily limit still applies at the next opening. Requests
+Extra time is an active-use allowance: it unlocks immediately, can be used
+outside the schedule, and expires at midnight. **Lock now** ends the day's
+screen time: it uses up the rest of the daily limit and clears any unused extra
+time, so a later grant or approval gives exactly its minutes. Requests
 expire after 60 minutes and cannot be sent while Home Assistant is unreachable.
 A parent can approve the requested amount or a different amount, or deny it.
 
@@ -27,6 +27,9 @@ allowed hours end. Clicking it opens a small panel where the child can request
 minutes before the screen locks (from the daily limit or the end of the allowed
 hours, whichever comes first), a small popup near the tray offers the same
 request buttons. Only one request can be pending; approval adds extra time.
+
+The "time's up" screen shows a countdown to the next scheduled unlock and the
+same request buttons and optional reason as the tray.
 
 The tray and the "time's up" screen run as the child, not as SYSTEM, and the
 service restarts either within about 5 seconds if it exits. The "time's up"
@@ -181,7 +184,8 @@ visible to Windows.
    Request 60 minutes, approve 30 from the phone or dashboard, and confirm
    30 minutes are granted, the notification clears on every phone, and the
    **Activity** logbook names the parent who approved.
-4. Confirm that **Lock now** locks immediately, a direct grant clears it, and
+4. Confirm that **Lock now** locks immediately, a direct grant of 20 minutes
+   leaves exactly 20 minutes, and
    usage and lock transitions appear in [History](http://homeassistant.local:8123/history).
    Check that Windows lock, sleep, and a switched-away child do not accrue time.
 5. Disconnect the broker after rules have synchronized. Check that requests are

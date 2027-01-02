@@ -17,13 +17,38 @@ public sealed record RequestEvent(string Type, Guid Id, string Child, int Minute
     public static RequestEvent For(string type, TimeRequest request, DateTimeOffset at, int? minutes = null) =>
         new(type, request.Id, request.Child, minutes ?? request.Minutes, request.Minutes, request.Reason, request.Requested, at);
 }
-public sealed record ScreenStatus(string Child, string Reason, DateTime? NextUnlock,
-    string RequestStatus, bool CanRequest, int RequestAcknowledgements);
+public enum RequestOutcome { Approved, Denied, Expired, Unavailable }
+public sealed record RequestResult(RequestOutcome Outcome, int Minutes, DateTimeOffset At);
+
+// The pending request and the latest result, shown by the tray and the lock screen. Each view ignores results
+// from before it appeared, so a new warning or lock screen never shows an old answer.
+public sealed record RequestState(int? Pending = null, RequestResult? Result = null, bool Available = true)
+{
+    public static readonly TimeSpan ResultLifetime = TimeSpan.FromMinutes(2);
+
+    public string Text(DateTimeOffset since) => Pending is { } minutes ? $"Requested {minutes} minutes. Waiting for approval." :
+        Result is { } result && result.At >= since ? result.Outcome switch
+        {
+            RequestOutcome.Approved => $"Approved {result.Minutes} minutes.",
+            RequestOutcome.Denied => "Denied.",
+            RequestOutcome.Expired => "Request expired.",
+            _ => "Home Assistant is unavailable."
+        } :
+        Available ? "" : "Home Assistant is unavailable.";
+}
+
+public sealed record ScreenStatus(DateTime? NextUnlock, RequestState Request, bool CanRequest, int RequestAcknowledgements)
+{
+    // A live countdown within a day; otherwise the day and time of the next scheduled unlock.
+    public string Unlock(DateTime now) => NextUnlock is not { } next || next <= now ? "" :
+        next - now is var left && left < TimeSpan.FromDays(1) ? $"Unlocks in {(int)left.TotalHours}:{left:mm\\:ss}" :
+        $"Unlocks {next.ToString("dddd h:mm tt", System.Globalization.CultureInfo.CurrentCulture)}";
+}
 public sealed record HelperMessage(bool Ready = false, int Minutes = 0, string? Reason = null);
 
 // Sent to the child's tray; minutes are rounded up so "1 min" means under a minute is left.
 public sealed record TrayStatus(string Child, int UsedMinutes, int? DailyLeftMinutes, int? LeftMinutes,
-    DateTime? AllowedUntil, bool Locked, string RequestStatus, bool CanRequest, bool Pending, int RequestAcknowledgements)
+    DateTime? AllowedUntil, bool Locked, RequestState Request, bool CanRequest, int RequestAcknowledgements)
 {
     public static readonly int[] WarningMinutes = [10, 5, 1];
 
@@ -47,7 +72,7 @@ public sealed record TrayStatus(string Child, int UsedMinutes, int? DailyLeftMin
     // The smallest warning threshold crossed between two readings, if a warning should be shown.
     public static int? Warning(int? previousLeft, TrayStatus current)
     {
-        if (current is not { LeftMinutes: > 0 and var left, Locked: false, Pending: false } || previousLeft is not { } before)
+        if (current is not { LeftMinutes: > 0 and var left, Locked: false, Request.Pending: null } || previousLeft is not { } before)
             return null;
         var crossed = WarningMinutes.Where(t => left <= t && before > t).ToArray();
         return crossed.Length == 0 ? null : crossed.Min();

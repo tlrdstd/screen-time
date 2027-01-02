@@ -100,8 +100,9 @@ public sealed record Rules(int DailyMinutes, Dictionary<DayOfWeek, Window[]> Wee
         timeZone.IsInvalidTime(DateTime.SpecifyKind(wall, DateTimeKind.Unspecified));
 }
 
+// Ended means Lock now ended the day's regular time; only later grants unlock until midnight.
 public sealed record DayUsage(DateOnly Date, double Used = 0, double Regular = 0,
-    double Extra = 0, DateTime? ManualLock = null);
+    double Extra = 0, bool Ended = false);
 
 public sealed record SavedUsage(string? RulesPayload, DayUsage Usage)
 {
@@ -141,17 +142,15 @@ public sealed class Policy(Rules? rules, DayUsage usage, TimeZoneInfo? timeZone 
     {
         var date = DateOnly.FromDateTime(local);
         if (Usage.Date != date)
-            Usage = new(date, ManualLock: Usage.ManualLock);
-
-        if (Usage.ManualLock is { } locked && Rules?.NextOpening(locked, scheduleZone) is { } opening &&
-            local >= opening)
-            Usage = Usage with { ManualLock = null };
+            Usage = new(date);
     }
 
-    public double Remaining => Rules is null ? 0 :
-        Math.Max(0, Rules.DailyMinutes * 60 - Usage.Regular) + Usage.Extra;
+    private double RegularLeft => Rules is null || Usage.Ended ? 0 : Math.Max(0, Rules.DailyMinutes * 60 - Usage.Regular);
 
-    public bool DailyUnlimited => Rules is null || Rules.DailyMinutes >= 1440;
+    public double Remaining => Rules is null ? 0 :
+        RegularLeft + Usage.Extra;
+
+    public bool DailyUnlimited => Rules is null || (Rules.DailyMinutes >= 1440 && !Usage.Ended);
 
     // Seconds until the screen locks (limit or end of allowed hours, plus extra time); null if no lock is coming.
     public double? SecondsLeft(DateTime local)
@@ -161,14 +160,13 @@ public sealed class Policy(Rules? rules, DayUsage usage, TimeZoneInfo? timeZone 
         if (ShouldLock(local))
             return 0;
         var window = Rules.Allows(local) ? (Rules.AllowedUntil(local) - local)?.TotalSeconds ?? double.PositiveInfinity : 0;
-        var budget = DailyUnlimited ? double.PositiveInfinity : Math.Max(0, Rules.DailyMinutes * 60 - Usage.Regular);
+        var budget = DailyUnlimited ? double.PositiveInfinity : RegularLeft;
         var regular = Math.Min(window, budget);
         return double.IsPositiveInfinity(regular) ? null : regular + Usage.Extra;
     }
 
     public bool ShouldLock(DateTime local) => Rules is not null &&
-        (Usage.ManualLock is not null || (Usage.Extra <= 0 &&
-            (!Rules.Allows(local) || Usage.Regular >= Rules.DailyMinutes * 60)));
+        Usage.Extra <= 0 && (!Rules.Allows(local) || RegularLeft <= 0);
 
     public void RecordUsage(UsageSample previous, UsageSample current)
     {
@@ -179,33 +177,26 @@ public sealed class Policy(Rules? rules, DayUsage usage, TimeZoneInfo? timeZone 
 
     public void Count(DateTime local, double seconds)
     {
-        if (seconds <= 0 || Rules is null || Usage.ManualLock is not null)
+        if (seconds <= 0 || Rules is null)
             return;
-        var regular = Rules.Allows(local) ?
-            Math.Clamp(Rules.DailyMinutes * 60 - Usage.Regular, 0, seconds) : 0;
+        var regular = Rules.Allows(local) ? Math.Min(RegularLeft, seconds) : 0;
         var extra = Math.Min(Usage.Extra, seconds - regular);
         Usage = Usage with { Used = Usage.Used + regular + extra,
             Regular = Usage.Regular + regular, Extra = Usage.Extra - extra };
     }
 
-    public void Lock(DateTime local) => Usage = Usage with { ManualLock = local, Extra = 0 };
+    public void Lock() => Usage = Usage with { Ended = true, Extra = 0 };
 
     public void Grant(int minutes) => Usage = Usage with
     {
-        Extra = Math.Min(86400, Usage.Extra + minutes * 60),
-        ManualLock = null
+        Extra = Math.Min(86400, Usage.Extra + minutes * 60)
     };
 
     public DateTime? NextUnlock(DateTime local)
     {
         if (Rules is not { DailyMinutes: > 0 } rules)
             return null;
-        var candidate = Usage.ManualLock is { } locked ? rules.NextOpening(locked, scheduleZone) : null;
-        if (Usage.ManualLock is not null && candidate is null)
-            return null;
-        var earliest = Usage.Regular >= rules.DailyMinutes * 60 ? local.Date.AddDays(1) : local;
-        if (candidate > earliest)
-            earliest = candidate.Value;
+        var earliest = RegularLeft <= 0 ? local.Date.AddDays(1) : local;
         return rules.Allows(earliest) ? earliest : rules.NextOpening(earliest, scheduleZone);
     }
 }

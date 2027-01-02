@@ -190,30 +190,6 @@ internal static class Tray
         private static extern bool DestroyIcon(IntPtr handle);
     }
 
-    private sealed record Theme(Color Back, Color Surface, Color Text, Color Subtle, Color Accent, Color AccentText, Color Warn)
-    {
-        internal static bool Read(string name) => Registry.GetValue(
-            @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", name, 1) is not 0;
-
-        internal static Theme Current => Read("AppsUseLightTheme")
-            ? new(Color.FromArgb(249, 249, 249), Color.FromArgb(234, 234, 234), Color.FromArgb(27, 27, 27),
-                Color.FromArgb(96, 96, 96), Color.FromArgb(0, 95, 184), Color.White, Color.FromArgb(196, 43, 28))
-            : new(Color.FromArgb(32, 32, 32), Color.FromArgb(50, 50, 50), Color.White,
-                Color.FromArgb(170, 170, 170), Color.FromArgb(76, 194, 255), Color.Black, Color.FromArgb(255, 153, 164));
-
-        private static readonly HashSet<string> Families = FontFamily.Families.Select(f => f.Name).ToHashSet();
-
-        internal static Font Font(float size, FontStyle style = FontStyle.Regular, bool display = false)
-        {
-            var name = display ? "Segoe UI Variable Display" : "Segoe UI Variable Text";
-            return new(Families.Contains(name) ? name : "Segoe UI", size, style);
-        }
-    }
-
-    private static Label Text(float size, FontStyle style = FontStyle.Regular, bool subtle = false, bool display = false) =>
-        new() { AutoSize = true, Font = Theme.Font(size, style, display), Tag = subtle ? "subtle" : null,
-            Margin = new Padding(0, 2, 0, 2) };
-
     // Borderless, rounded, topmost popup placed above the notification area.
     private abstract class Popup : Form
     {
@@ -272,119 +248,19 @@ internal static class Tray
         {
             var theme = Theme.Current;
             BackColor = theme.Back;
-            Apply(this, theme);
+            theme.Apply(this);
             Invalidate(true);
-        }
-
-        protected virtual Color ColorFor(Control control, Theme theme) =>
-            control.Tag as string == "subtle" ? theme.Subtle : theme.Text;
-
-        private void Apply(Control parent, Theme theme)
-        {
-            foreach (Control control in parent.Controls)
-            {
-                switch (control)
-                {
-                    // Request buttons send on one click; while disabled they become outlined and faint.
-                    case Button { Tag: "accent" } button:
-                        button.BackColor = button.Enabled ? theme.Accent : theme.Back;
-                        button.ForeColor = button.Enabled ? theme.AccentText : theme.Subtle;
-                        button.FlatAppearance.BorderSize = button.Enabled ? 0 : 1;
-                        button.FlatAppearance.BorderColor = theme.Surface;
-                        break;
-                    case ButtonBase button:
-                        button.BackColor = theme.Surface;
-                        button.ForeColor = theme.Text;
-                        break;
-                    case TextBox box:
-                        box.BackColor = theme.Surface;
-                        box.ForeColor = theme.Text;
-                        break;
-                    default:
-                        control.BackColor = theme.Back;
-                        control.ForeColor = ColorFor(control, theme);
-                        break;
-                }
-                Apply(control, theme);
-            }
-        }
-
-        internal static T Flat<T>(T button) where T : ButtonBase
-        {
-            button.FlatStyle = FlatStyle.Flat;
-            button.FlatAppearance.BorderSize = 0;
-            button.AutoSize = true;
-            button.Padding = new Padding(8, 4, 8, 4);
-            button.Margin = new Padding(0, 4, 6, 4);
-            button.Cursor = Cursors.Hand;
-            return button;
         }
 
         [DllImport("dwmapi")]
         private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
     }
 
-    // Reason box, one-click minute buttons and request status, shared by the panel and the warning.
-    private sealed class RequestArea : TableLayoutPanel
-    {
-        internal readonly TextBox Reason = new()
-        {
-            PlaceholderText = "Reason (optional)", MaxLength = 100, Width = 300, BorderStyle = BorderStyle.FixedSingle,
-            Margin = new Padding(0, 6, 0, 4)
-        };
-        private readonly FlowLayoutPanel choices = new() { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-        private readonly Label status = Text(10, subtle: true);
-        private string? hiddenResult;
-        private bool? wasEnabled;
-        internal event Action<int, string>? Ask;
-
-        internal RequestArea()
-        {
-            AutoSize = true;
-            ColumnCount = 1;
-            Margin = new Padding(0, 10, 0, 0);
-            status.MaximumSize = new Size(300, 0);
-            Controls.Add(Text(11, FontStyle.Bold));
-            Controls[0].Text = "Request more time";
-            Controls.Add(Reason);
-            foreach (var minutes in new[] { 15, 30, 60 })
-            {
-                var button = Popup.Flat(new Button { Text = $"{minutes} min", Tag = "accent" });
-                button.Click += (_, _) => Ask?.Invoke(minutes, Reason.Text);
-                choices.Controls.Add(button);
-            }
-            Controls.Add(choices);
-            Controls.Add(status);
-        }
-
-        // Hide an earlier request's result until something new happens.
-        internal void ForgetResult(TrayStatus value) => hiddenResult = value.Pending ? null : value.RequestStatus;
-
-        internal void Show(TrayStatus value, int? sending)
-        {
-            var enabled = value.CanRequest && sending is null;
-            Reason.Enabled = choices.Enabled = enabled;
-            if (wasEnabled != enabled)
-            {
-                wasEnabled = enabled;
-                (FindForm() as Popup)?.ApplyTheme();
-            }
-            if (value.Pending)
-                Reason.Text = "";
-            if (hiddenResult is not null && (value.Pending || sending is not null || value.RequestStatus != hiddenResult))
-                hiddenResult = null;
-            status.Text = sending is { } minutes ? $"Sending request for {minutes} minutes..." :
-                hiddenResult is null ? value.RequestStatus : "";
-            status.Visible = status.Text.Length > 0;
-        }
-    }
-
     private sealed class StatusPanel : Popup
     {
-        private readonly Label child = Text(10, subtle: true), left = Text(30, FontStyle.Bold, display: true),
-            caption = Text(10, subtle: true), used = Text(10), until = Text(10);
+        private readonly Label child = Theme.Label(10, tag: "subtle"), left = Theme.Label(30, FontStyle.Bold, display: true),
+            caption = Theme.Label(10, tag: "subtle"), used = Theme.Label(10), until = Theme.Label(10);
         private DateTime hiddenAt;
-        private bool low;
         internal RequestArea Request { get; } = new();
 
         internal StatusPanel()
@@ -399,9 +275,6 @@ internal static class Tray
             };
             ApplyTheme();
         }
-
-        protected override Color ColorFor(Control control, Theme theme) =>
-            control == left && low ? theme.Warn : base.ColorFor(control, theme);
 
         internal void Toggle()
         {
@@ -425,11 +298,11 @@ internal static class Tray
             used.Text = $"Used today: {TrayStatus.Duration(status.UsedMinutes)}";
             until.Text = status.AllowedUntil is { } end ? $"Allowed until {TrayStatus.Clock(end)}" : "";
             until.Visible = until.Text.Length > 0;
-            Request.Show(status, sending);
-            var isLow = status.LeftMinutes <= 10;
-            if (isLow != low)
+            Request.Show(status.Request, status.CanRequest, sending);
+            var low = status.LeftMinutes <= 10 ? "warn" : null;
+            if (!Equals(left.Tag, low))
             {
-                low = isLow;
+                left.Tag = low;
                 ApplyTheme();
             }
             if (Visible)
@@ -439,7 +312,7 @@ internal static class Tray
 
     private sealed class WarningPopup : Popup
     {
-        private readonly Label title = Text(18, FontStyle.Bold, display: true);
+        private readonly Label title = Theme.Label(18, FontStyle.Bold, "warn", display: true);
         private readonly System.Windows.Forms.Timer hide = new() { Interval = 1000 };
         private DateTime shownAt;
         internal RequestArea Request { get; } = new();
@@ -452,7 +325,7 @@ internal static class Tray
                 Activate();
                 Request.Reason.Focus();
             };
-            var dismiss = Flat(new Button { Text = "Dismiss" });
+            var dismiss = new RoundButton("Dismiss", 10);
             dismiss.Margin = new Padding(0, 8, 0, 0);
             dismiss.Click += (_, _) => Hide();
             Body.Controls.AddRange([title, Request, dismiss]);
@@ -481,13 +354,10 @@ internal static class Tray
             base.WndProc(ref m);
         }
 
-        protected override Color ColorFor(Control control, Theme theme) =>
-            control == title ? theme.Warn : base.ColorFor(control, theme);
-
         internal void ShowWarning(TrayStatus status)
         {
             var minutes = status.LeftMinutes!.Value;
-            Request.ForgetResult(status);
+            Request.Since = DateTimeOffset.UtcNow;
             title.Text = minutes == 1 ? "1 minute left" : $"{minutes} minutes left";
             shownAt = DateTime.UtcNow;
             PlaceNearTray();
@@ -500,7 +370,7 @@ internal static class Tray
 
         internal void Show(TrayStatus status, int? sending)
         {
-            Request.Show(status, sending);
+            Request.Show(status.Request, status.CanRequest, sending);
             if (status.Locked)
                 Hide();
             if (Visible)

@@ -52,5 +52,8 @@ Before committing, check every new or changed file for this information.
 - The lock screen runs as the child, like the tray. Closing it in Task Manager
   is acceptable; the service relaunches it.
 - Lock-screen requests are cancelled when the screen unlocks.
+- Lock now ends the day's screen time: it uses up the remaining regular time and
+  discards extra time, so a later grant gives exactly the granted minutes.
+- No per-child message on the "time's up" screen.
 - No audio muting.
 - Keep the administrator-token check and the service-launched tray.

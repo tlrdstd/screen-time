@@ -129,7 +129,7 @@ views:
               perform_action: script.screen_time_lock
               data: { device: child-pc }
               confirmation:
-                text: Lock Example Child's computer now?
+                text: End Example Child's screen time for today?
 
           - type: history-graph
             title: Time used, last 7 days
