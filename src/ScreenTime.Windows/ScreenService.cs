@@ -80,7 +80,6 @@ internal sealed class ScreenService : ServiceBase
         var statusUntil = 0d;
         var requestStatus = "";
         var requestAcknowledgements = 0;
-        var showApprovalUntil = 0d;
         UsageSample previous = default;
         var launchAfter = 0d;
         DateTime? lastLock = saved.Usage.ManualLock;
@@ -168,7 +167,6 @@ internal sealed class ScreenService : ServiceBase
                             case "lock" when message.Payload == "LOCK" && policy.Rules is not null:
                                 policy.Lock(wall);
                                 Resolve("cancelled");
-                                showApprovalUntil = 0;
                                 requestStatus = "";
                                 break;
                             case "grant" when int.TryParse(message.Payload, NumberStyles.None,
@@ -186,7 +184,6 @@ internal sealed class ScreenService : ServiceBase
                                 {
                                     policy.Grant(answer.Minutes);
                                     Save();
-                                    showApprovalUntil = clock + 0.75;
                                 }
                                 requestStatus = answer.Approved ? $"Approved {answer.Minutes} minutes." : "Denied.";
                                 Resolve(answer.Approved ? "approved" : "denied", answer.Approved ? answer.Minutes : null);
@@ -208,8 +205,6 @@ internal sealed class ScreenService : ServiceBase
                 }
 
                 var shouldLock = policy.ShouldLock(wall);
-                var showingApproval = !shouldLock && clock < showApprovalUntil &&
-                    helper is { Ready: true, Releasing: false } && session == helper.Session;
                 var wantHelper = session is not null && shouldLock;
                 if (helper is not null)
                 {
@@ -218,7 +213,7 @@ internal sealed class ScreenService : ServiceBase
                         Program.Log("The lock screen stopped unexpectedly; retrying.");
                         launchAfter = clock + 5;
                     }
-                    if ((!wantHelper && !showingApproval) || session != helper.Session || helper.Failed)
+                    if (!wantHelper || session != helper.Session || helper.Failed)
                         helper.Release();
                     if (helper.Exited)
                     {
@@ -230,7 +225,7 @@ internal sealed class ScreenService : ServiceBase
                 {
                     try
                     {
-                        helper = new Helper(session!.Value, token);
+                        helper = new Helper(session!.Value, token, child, tray: false);
                     }
                     catch (Exception e) when (e is Win32Exception or IOException or ArgumentException)
                     {
@@ -247,8 +242,7 @@ internal sealed class ScreenService : ServiceBase
                         else
                             requestAcknowledgements++;
                     }
-                    var reason = showingApproval ? "" :
-                        policy.Usage.ManualLock is not null ? "Locked by a parent." :
+                    var reason = policy.Usage.ManualLock is not null ? "Locked by a parent." :
                         policy.Rules?.Allows(wall) == true ? "Daily limit reached." : "Outside allowed hours.";
                     helper.SetStatus(new ScreenStatus(config.Child, reason, shouldLock ? policy.NextUnlock(wall) : null,
                         !broker.Available && requestStatus.Length == 0 ? "Home Assistant is unavailable." : requestStatus,
@@ -276,7 +270,7 @@ internal sealed class ScreenService : ServiceBase
                 {
                     try
                     {
-                        tray = new Helper(session.Value, token, child);
+                        tray = new Helper(session.Value, token, child, tray: true);
                     }
                     catch (Exception e) when (e is Win32Exception or IOException or ArgumentException or
                         UnauthorizedAccessException)
@@ -304,7 +298,7 @@ internal sealed class ScreenService : ServiceBase
                     Resolve("cancelled");
                     requestStatus = "";
                 }
-                if (pending is null && clock >= statusUntil && !showingApproval)
+                if (pending is null && clock >= statusUntil)
                     requestStatus = "";
                 previous = shouldLock || helper is not null ? sample with { Session = null } : sample;
                 broker.SetState(policy.Usage.Used, policy.Remaining,

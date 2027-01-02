@@ -14,24 +14,14 @@ internal sealed class Desktop : SafeHandleZeroOrMinusOneIsInvalid
 
     internal static Desktop Create(string name)
     {
-        if (!ConvertStringSecurityDescriptorToSecurityDescriptor("D:P(A;;GA;;;SY)", 1, out var descriptor, IntPtr.Zero))
-            throw new Win32Exception();
-        try
+        var desktop = CreateDesktop(name, IntPtr.Zero, IntPtr.Zero, 0, 0x01FF, IntPtr.Zero);
+        if (desktop.IsInvalid || !SetThreadDesktop(desktop))
         {
-            var attributes = new Attributes { Length = Marshal.SizeOf<Attributes>(), Descriptor = descriptor };
-            var desktop = CreateDesktop(name, IntPtr.Zero, IntPtr.Zero, 0, 0x01FF, ref attributes);
-            if (desktop.IsInvalid || !SetThreadDesktop(desktop))
-            {
-                var error = new Win32Exception();
-                desktop.Dispose();
-                throw error;
-            }
-            return desktop;
+            var error = new Win32Exception();
+            desktop.Dispose();
+            throw error;
         }
-        finally
-        {
-            LocalFree(descriptor);
-        }
+        return desktop;
     }
 
     internal static Desktop OpenDefault()
@@ -60,17 +50,9 @@ internal sealed class Desktop : SafeHandleZeroOrMinusOneIsInvalid
             throw new Win32Exception();
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Attributes
-    {
-        internal int Length;
-        internal IntPtr Descriptor;
-        private readonly int inherit;
-    }
-
     [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern Desktop CreateDesktop(string name, IntPtr device, IntPtr mode, uint flags,
-        uint access, ref Attributes attributes);
+        uint access, IntPtr attributes);
     [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern Desktop OpenDesktop(string name, uint flags, bool inherit, uint access);
     [DllImport("user32", SetLastError = true)]
@@ -84,9 +66,4 @@ internal sealed class Desktop : SafeHandleZeroOrMinusOneIsInvalid
     [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool GetUserObjectInformation(Desktop desktop, int index, StringBuilder information,
         int bytes, out int required);
-    [DllImport("advapi32", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(string sddl,
-        uint revision, out IntPtr descriptor, IntPtr size);
-    [DllImport("kernel32")]
-    private static extern IntPtr LocalFree(IntPtr memory);
 }
