@@ -48,8 +48,6 @@ internal static class Screen
         var views = new List<LockWindow>();
         var since = DateTimeOffset.UtcNow;
         ScreenStatus? status = null;
-        int? sendingMinutes = null;
-        var readyReported = false;
         var failed = false;
         using var timer = new System.Windows.Forms.Timer { Interval = 250 };
 
@@ -62,12 +60,7 @@ internal static class Screen
                     app.ExitThread();
                     return;
                 }
-                if (nextStatus is not null)
-                {
-                    if (nextStatus.RequestAcknowledgements != status?.RequestAcknowledgements)
-                        sendingMinutes = null;
-                    status = nextStatus;
-                }
+                status = nextStatus ?? status;
                 if (status is null)
                     return;
                 if (views.Count == 0)
@@ -76,10 +69,8 @@ internal static class Screen
                     {
                         var view = new LockWindow(since, (minutes, reason) =>
                         {
-                            if (sendingMinutes is not null || channel.Busy || status?.CanRequest != true)
-                                return;
-                            sendingMinutes = minutes;
-                            channel.Send(new(Minutes: minutes, Reason: reason));
+                            if (status?.CanRequest == true)
+                                channel.Send(new(minutes, reason));
                         });
                         views.Add(view);
                         view.Bounds = monitor.Bounds;
@@ -89,18 +80,12 @@ internal static class Screen
                         throw new InvalidOperationException("No displays are available for the lock screen.");
                 }
                 foreach (var view in views)
-                    view.Update(status, !channel.Busy, sendingMinutes);
+                    view.Update(status);
 
                 // The service stops this screen when the session is locked or switched away. A switch that races
                 // the secure desktop fails and is retried on the next tick.
                 if (string.Equals(Desktop.InputName(), "Default", StringComparison.OrdinalIgnoreCase))
                     desktop.Activate();
-                if (string.Equals(Desktop.InputName(), name, StringComparison.OrdinalIgnoreCase) && !readyReported &&
-                    !channel.Busy)
-                {
-                    channel.Send(new(Ready: true));
-                    readyReported = true;
-                }
             }
             catch (Exception e) when (e is IOException or JsonException or InvalidOperationException)
             {
@@ -179,10 +164,10 @@ internal static class Screen
             Close();
         }
 
-        internal void Update(ScreenStatus status, bool writable, int? sendingMinutes)
+        internal void Update(ScreenStatus status)
         {
             unlock.Text = status.Unlock(DateTime.Now);
-            request.Show(status.Request, writable && status.CanRequest, sendingMinutes);
+            request.Show(status.Request, status.CanRequest);
         }
     }
 }

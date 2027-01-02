@@ -30,18 +30,18 @@ public sealed record RequestState(int? Pending = null, RequestResult? Result = n
     public RequestResult? ResultSince(DateTimeOffset since) => Result is { } result && result.At >= since ? result : null;
 }
 
-public sealed record ScreenStatus(DateTime? NextUnlock, RequestState Request, bool CanRequest, int RequestAcknowledgements)
+public sealed record ScreenStatus(DateTime? NextUnlock, RequestState Request, bool CanRequest)
 {
     // A live countdown within a day; otherwise the day and time of the next scheduled unlock.
     public string Unlock(DateTime now) => NextUnlock is not { } next || next <= now ? "" :
         next - now is var left && left < TimeSpan.FromDays(1) ? $"Unlocks in {(int)left.TotalHours}:{left:mm\\:ss}" :
         $"Unlocks {next.ToString("dddd h:mm tt", System.Globalization.CultureInfo.CurrentCulture)}";
 }
-public sealed record HelperMessage(bool Ready = false, int Minutes = 0, string? Reason = null);
+public sealed record HelperMessage(int Minutes, string? Reason = null);
 
 // Sent to the child's tray; minutes are rounded up so "1 min" means under a minute is left.
 public sealed record TrayStatus(string Child, int UsedMinutes, int? DailyLeftMinutes, int? LeftMinutes,
-    DateTime? AllowedUntil, bool Locked, RequestState Request, bool CanRequest, int RequestAcknowledgements)
+    DateTime? AllowedUntil, bool Locked, RequestState Request, bool CanRequest)
 {
     public static readonly int[] WarningMinutes = [10, 5, 1];
 

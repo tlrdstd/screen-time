@@ -146,7 +146,7 @@ var tests = new (string Name, Action Run)[]
     ("Tray text and warnings", () =>
     {
         System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
-        var status = new TrayStatus("Example Child", 80, 38, 38, monday.Date.AddHours(20), false, new(), true, 0);
+        var status = new TrayStatus("Example Child", 80, 38, 38, monday.Date.AddHours(20), false, new(), true);
         Check(status.Tooltip == "38 min left today \u00b7 allowed until 8:00 PM", status.Tooltip);
         Check((status with { DailyLeftMinutes = null }).Tooltip == "Unlimited until 8:00 PM", "Unlimited");
         Check((status with { DailyLeftMinutes = null, AllowedUntil = null }).Tooltip == "No limit today", "No limit");
@@ -169,7 +169,7 @@ var tests = new (string Name, Action Run)[]
     ("Lock screen countdown", () =>
     {
         System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
-        var screen = new ScreenStatus(monday.AddHours(7), new(), true, 0);
+        var screen = new ScreenStatus(monday.AddHours(7), new(), true);
         Check(screen.Unlock(monday.AddSeconds(1)) == "Unlocks in 6:59:59", screen.Unlock(monday.AddSeconds(1)));
         Check(screen.Unlock(monday.AddHours(-17)) == "Unlocks Monday 3:00 PM", screen.Unlock(monday.AddHours(-17)));
         Check(screen.Unlock(monday.AddHours(7)) == "" && (screen with { NextUnlock = null }).Unlock(monday) == "",

@@ -26,8 +26,6 @@ internal sealed class HelperChannel<TStatus> : IDisposable where TStatus : class
         read = reader.ReadLineAsync();
     }
 
-    internal bool Busy => write is not null;
-
     internal void Send(HelperMessage message) =>
         write ??= writer.WriteLineAsync(JsonSerializer.Serialize(message, Messages.Json));
 

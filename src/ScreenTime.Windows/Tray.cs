@@ -39,7 +39,7 @@ internal static class Tray
         private readonly WarningPopup warning = new();
         private readonly System.Windows.Forms.Timer timer = new() { Interval = 250 };
         private TrayStatus? status;
-        private int? sending, previousLeft;
+        private int? previousLeft;
 
         internal TrayApp(HelperChannel<TrayStatus> channel)
         {
@@ -64,10 +64,8 @@ internal static class Tray
 
         private void Ask(int minutes, string reason)
         {
-            if (sending is not null || channel.Busy || status?.CanRequest != true)
-                return;
-            sending = minutes;
-            channel.Send(new(Minutes: minutes, Reason: reason));
+            if (status?.CanRequest == true)
+                channel.Send(new(minutes, reason));
             Refresh();
         }
 
@@ -82,8 +80,6 @@ internal static class Tray
                 }
                 if (next is null)
                     return;
-                if (next.RequestAcknowledgements != status?.RequestAcknowledgements)
-                    sending = null;
                 status = next;
                 if (TrayStatus.Warning(previousLeft, next) is not null)
                 {
@@ -111,8 +107,8 @@ internal static class Tray
             icon.Text = tip.Length > 127 ? tip[..127] : tip;
             icon.Icon = status.LeftMinutes <= 10 ? low : normal;
             icon.Visible = true;
-            panel.Show(status, sending);
-            warning.Show(status, sending);
+            panel.Show(status);
+            warning.Show(status);
         }
 
         protected override void ExitThreadCore()
@@ -268,7 +264,7 @@ internal static class Tray
             ActiveControl = null; // Keep the reason placeholder visible until the box is clicked.
         }
 
-        internal void Show(TrayStatus status, int? sending)
+        internal void Show(TrayStatus status)
         {
             child.Text = status.Child;
             left.Text = status.Locked ? "Time's up" : status.LeftMinutes is { } minutes ? TrayStatus.Duration(minutes) : "No limit";
@@ -276,7 +272,7 @@ internal static class Tray
             used.Text = $"Used today: {TrayStatus.Duration(status.UsedMinutes)}";
             until.Text = status.AllowedUntil is { } end ? $"Allowed until {TrayStatus.Clock(end)}" : "";
             until.Visible = until.Text.Length > 0;
-            Request.Show(status.Request, status.CanRequest, sending);
+            Request.Show(status.Request, status.CanRequest);
             var low = status.LeftMinutes <= 10 ? "warn" : null;
             if (!Equals(left.Tag, low))
             {
@@ -346,9 +342,9 @@ internal static class Tray
             hide.Start();
         }
 
-        internal void Show(TrayStatus status, int? sending)
+        internal void Show(TrayStatus status)
         {
-            Request.Show(status.Request, status.CanRequest, sending);
+            Request.Show(status.Request, status.CanRequest);
             if (status.Locked)
                 Hide();
             if (Visible)
