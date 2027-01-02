@@ -48,7 +48,7 @@ internal sealed class Broker : IDisposable
             if (!message.Topic.StartsWith($"{root}/", StringComparison.Ordinal))
                 return Task.CompletedTask;
             var topic = message.Topic[(root.Length + 1)..];
-            if ((topic == "rules" || !message.Retain) && message.Payload.Length <= 32_768)
+            if (topic == "rules" || !message.Retain)
                 inbound.Enqueue((topic, message.ConvertPayloadToString()));
             return Task.CompletedTask;
         };
@@ -188,7 +188,8 @@ internal sealed class Broker : IDisposable
                 ["mode"] = "box", ["optimistic"] = true, ["unit_of_measurement"] = "min", ["retain"] = false }, token);
         await Entity("sensor", "pending_request", "Pending request", new()
         {
-            ["value_template"] = "{{ (value_json.pending.minutes ~ ' minutes') if value_json.pending else 'None' }}",
+            ["value_template"] = "{{ value_json.pending.minutes if value_json.pending else 0 }}",
+            ["unit_of_measurement"] = "min",
             ["json_attributes_topic"] = $"{root}/state",
             ["json_attributes_template"] = "{{ dict(value_json.pending or {}, child=value_json.child) | to_json }}"
         }, token);

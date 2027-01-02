@@ -533,8 +533,6 @@ internal static class Tray
             // HWND_TOPMOST, without moving, resizing or activating; SWP_SHOWWINDOW makes sure it is visible.
             SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040);
             hide.Start();
-            Program.Log($"Showed the {minutes}-minute warning (visible: {IsWindowVisible(Handle)}, at {Bounds}).",
-                System.Diagnostics.EventLogEntryType.Information);
         }
 
         internal void Show(TrayStatus status, int? sending)
@@ -548,8 +546,6 @@ internal static class Tray
 
         [DllImport("user32", SetLastError = true)]
         private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
-        [DllImport("user32")]
-        private static extern bool IsWindowVisible(IntPtr window);
 
         protected override void OnVisibleChanged(EventArgs e)
         {

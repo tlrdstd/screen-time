@@ -36,9 +36,9 @@ views:
             heading: Pending request
             heading_style: subtitle
             visibility: &pending
-              - condition: state
+              - condition: numeric_state
                 entity: sensor.screen_time_child_pc_pending_request
-                state_not: ["None", "unknown", "unavailable"]
+                above: 0
           - type: markdown
             visibility: *pending
             content: >-
@@ -61,7 +61,7 @@ views:
             visibility:
               - condition: state
                 entity: sensor.screen_time_child_pc_pending_request
-                state: "60 minutes"
+                state: "60"
           - type: button
             name: Approve 30 min
             icon: mdi:check
@@ -73,7 +73,7 @@ views:
             visibility:
               - condition: state
                 entity: sensor.screen_time_child_pc_pending_request
-                state: ["60 minutes", "30 minutes"]
+                state: ["60", "30"]
           - type: button
             name: Approve 15 min
             icon: mdi:check

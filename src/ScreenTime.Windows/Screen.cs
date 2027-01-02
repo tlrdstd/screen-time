@@ -105,9 +105,6 @@ internal static class Screen
                     {
                         var view = new LockWindow((minutes, reason) =>
                         {
-                            Program.Log($"Lock screen request button clicked: {minutes} minutes " +
-                                $"(can request: {status?.CanRequest == true}, pipe write in progress: {write is not null}, " +
-                                $"awaiting acknowledgement: {sendingMinutes is not null}).", EventLogEntryType.Information);
                             if (sendingMinutes is not null || write is not null || status?.CanRequest != true)
                                 return;
                             sendingMinutes = minutes;

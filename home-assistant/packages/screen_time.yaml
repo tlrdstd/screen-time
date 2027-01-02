@@ -165,9 +165,6 @@ automation:
              and request.minutes in [15, 30, 60]
              and as_timestamp(request.expires, 0) > as_timestamp(now()) }}
     actions:
-      - wait_template: "{{ state_attr(sensor, 'id') == request.id }}"
-        timeout: 5
-        continue_on_timeout: false
       - action: script.screen_time_notify_parents
         data:
           title: Screen time request
