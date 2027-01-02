@@ -41,14 +41,8 @@ script:
       child: "{{ state_attr(sensor, 'child') or device }}"
       pending_id: "{{ state_attr(sensor, 'id') }}"
       requested: "{{ state_attr(sensor, 'minutes') | int(0) }}"
-      reason: "{{ state_attr(sensor, 'reason') or '' }}"
-      asked_at: >-
-        {% set t = as_datetime(state_attr(sensor, 'requested'), none) %}
-        {{ (t | as_local).strftime('%-I:%M %p') if t else 'an unknown time' }}
       # Logbook entries are attributed to the locked sensor so the Activity card shows only these.
       locked: "{{ 'binary_sensor.screen_time_' ~ (device | replace('-', '_') | lower) ~ '_locked' }}"
-      details: >-
-        requested {{ requested }} min at {{ asked_at }}{{ (", '" ~ reason ~ "'") if reason }}
       matches: >-
         {{ pending_id is string and (request is not defined or not request or request == pending_id) }}
     sequence:
@@ -68,12 +62,7 @@ script:
           topic: "screen-time/{{ device }}/decision"
           qos: 1
           retain: false
-          payload: "{{ {'id': pending_id, 'approved': true, 'minutes': grant} | to_json }}"
-      - action: logbook.log
-        data:
-          name: "{{ child }}"
-          message: "{{ actor }} approved {{ grant }} min for {{ child }} ({{ details }})"
-          entity_id: "{{ locked }}"
+          payload: "{{ {'id': pending_id, 'approved': true, 'minutes': grant, 'by': actor} | to_json }}"
 
   screen_time_deny:
     alias: Screen time - deny request
@@ -89,12 +78,7 @@ script:
           topic: "screen-time/{{ device }}/decision"
           qos: 1
           retain: false
-          payload: "{{ {'id': pending_id, 'approved': false} | to_json }}"
-      - action: logbook.log
-        data:
-          name: "{{ child }}"
-          message: "{{ actor }} denied {{ child }}'s request ({{ details }})"
-          entity_id: "{{ locked }}"
+          payload: "{{ {'id': pending_id, 'approved': false, 'by': actor} | to_json }}"
 
   screen_time_grant:
     alias: Screen time - grant extra time
@@ -219,7 +203,7 @@ automation:
 
   - id: screen_time_request_history
     alias: Screen time - request history
-    description: Record each request and requests that ended without a parent's decision.
+    description: Record each request and how it ended, including the parent decision the computer accepted.
     mode: queued
     triggers:
       - trigger: mqtt
@@ -228,16 +212,24 @@ automation:
       info: "{{ trigger.payload_json }}"
       device: "{{ trigger.topic.split('/')[1] }}"
       reason: "{{ (\" ('\" ~ info.reason ~ \"')\") if info.reason is string else '' }}"
+      by: "{{ info.by if info.by is string else 'Someone' }}"
+      details: >-
+        {%- set t = as_datetime(info.requested, none) -%}
+        requested {{ info.requestedMinutes }} min at {{ (t | as_local).strftime('%-I:%M %p') if t else 'an unknown time' }}
+        {{- (", '" ~ info.reason ~ "'") if info.reason is string }}
     conditions:
       - condition: template
-        value_template: "{{ info is mapping and info.type in ['requested', 'expired', 'cancelled'] }}"
+        value_template: >-
+          {{ info is mapping and info.type in ['requested', 'approved', 'denied', 'expired', 'cancelled'] }}
     actions:
       - action: logbook.log
         data:
           name: "{{ info.child }}"
           entity_id: "{{ 'binary_sensor.screen_time_' ~ (device | replace('-', '_') | lower) ~ '_locked' }}"
           message: >-
-            {{ info.child }} {% if info.type == 'requested' %}asked for {{ info.requestedMinutes }} min{{ reason }}
-            {%- elif info.type == 'expired' %}got no answer to a request for {{ info.requestedMinutes }} min{{ reason }}
-            {%- else %}had a request for {{ info.requestedMinutes }} min closed by extra time, a lock, or the schedule
+            {% if info.type == 'approved' %}{{ by }} approved {{ info.minutes }} min for {{ info.child }} ({{ details }})
+            {%- elif info.type == 'denied' %}{{ by }} denied {{ info.child }}'s request ({{ details }})
+            {%- elif info.type == 'requested' %}{{ info.child }} asked for {{ info.requestedMinutes }} min{{ reason }}
+            {%- elif info.type == 'expired' %}{{ info.child }} got no answer to a request for {{ info.requestedMinutes }} min{{ reason }}
+            {%- else %}{{ info.child }} had a request for {{ info.requestedMinutes }} min closed by extra time, a lock, or the schedule
             {%- endif %}

@@ -243,6 +243,9 @@ var tests = new (string Name, Action Run)[]
         Check(Messages.ReadDecision($$"""{"id":"{{id}}","approved":false}""", pending, now) is { Approved: false }, "Deny");
         var approved = RequestEvent.For("approved", pending, now, 30);
         Check(approved is { Minutes: 30, RequestedMinutes: 60, Reason: "Zoom call" }, "Approval event");
+        var decided = JsonSerializer.Deserialize<JsonElement>(JsonSerializer.Serialize(RequestEvent.For("denied", pending, now,
+            by: Messages.ReadDecision($$"""{"id":"{{id}}","approved":false,"by":" Example Parent "}""", pending, now)!.By), Messages.Json));
+        Check(decided.GetProperty("by").GetString() == "Example Parent", "The acting parent reaches the outcome event");
     })
 };
 

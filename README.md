@@ -111,11 +111,14 @@ Whichever parent acts first wins; the notification then clears on every phone.
 The package scripts `script.screen_time_approve` (optional `minutes`),
 `script.screen_time_deny`, `script.screen_time_grant` and
 `script.screen_time_lock` are the only way to control a computer. They take
-the computer's `device` and record in the
-logbook who acted, for example "Example Parent approved 30 min for Example Child
-(requested 60 min at 6:40 PM, 'Zoom call')". Requests, and requests that
-expired or were closed by extra time, a lock or the schedule, are recorded from
-the computer's `screen-time/<deviceId>/event` messages. All entries are
+the computer's `device`. Grants and locks record in the logbook who acted when
+the script runs. Approve and deny send who acted to the computer, which accepts
+only the first decision for a request and reports it in its
+`screen-time/<deviceId>/event` messages, for example "Example Parent approved
+30 min for Example Child (requested 60 min at 6:40 PM, 'Zoom call')". Requests,
+and requests that expired or were closed by extra time, a lock or the schedule,
+are recorded from the same messages. When upgrading, update every computer
+before the package, or approvals are logged as "Someone". All entries are
 attributed to the child's **Screen locked** sensor, so the dashboard's
 **Activity** card, which shows only that sensor, lists these entries alongside
 lock and unlock history. The dashboard also graphs time used over 7 days and
