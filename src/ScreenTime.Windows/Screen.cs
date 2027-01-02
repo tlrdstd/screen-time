@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Pipes;
 using System.Drawing;
 using System.Text.Json;
 using System.Windows.Forms;
@@ -46,15 +45,7 @@ internal static class Screen
         var name = $"ScreenTime-{pipeName}";
         using var normal = Desktop.OpenDefault();
         using var desktop = Desktop.Create(name);
-        // Ask only for the access the service's pipe rule grants the child.
-        using var pipe = new NamedPipeClientStream(".", pipeName,
-            PipeAccessRights.ReadData | PipeAccessRights.WriteData | PipeAccessRights.Synchronize,
-            PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Identification,
-            HandleInheritability.None);
-        pipe.Connect(5000);
-        using var reader = new StreamReader(pipe, leaveOpen: true);
-        using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
-        using var stopping = new CancellationTokenSource();
+        using var channel = new HelperChannel<ScreenStatus>(pipeName);
         // WinForms paints on this thread, which is already bound to the lock desktop.
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
@@ -62,44 +53,26 @@ internal static class Screen
         using var app = new ApplicationContext();
         var views = new List<LockWindow>();
         var since = DateTimeOffset.UtcNow;
-        var read = reader.ReadLineAsync(stopping.Token).AsTask();
         ScreenStatus? status = null;
         int? sendingMinutes = null;
-        Task? write = null;
         var readyReported = false;
         var failed = false;
         using var timer = new System.Windows.Forms.Timer { Interval = 250 };
-
-        void Send(HelperMessage message)
-        {
-            if (write is not null)
-                return;
-            write = writer.WriteLineAsync(JsonSerializer.Serialize(message, Messages.Json).AsMemory(),
-                stopping.Token);
-        }
 
         void Tick(object? sender, EventArgs args)
         {
             try
             {
-                if (write?.IsCompleted == true)
+                if (!channel.Poll(out var nextStatus))
                 {
-                    write.GetAwaiter().GetResult();
-                    write = null;
+                    app.ExitThread();
+                    return;
                 }
-                if (read.IsCompleted)
+                if (nextStatus is not null)
                 {
-                    if (read.GetAwaiter().GetResult() is not { } line)
-                    {
-                        app.ExitThread();
-                        return;
-                    }
-                    var nextStatus = JsonSerializer.Deserialize<ScreenStatus>(line, Messages.Json) ??
-                        throw new InvalidDataException("Missing lock screen status.");
                     if (nextStatus.RequestAcknowledgements != status?.RequestAcknowledgements)
                         sendingMinutes = null;
                     status = nextStatus;
-                    read = reader.ReadLineAsync(stopping.Token).AsTask();
                 }
                 if (status is null)
                     return;
@@ -109,10 +82,10 @@ internal static class Screen
                     {
                         var view = new LockWindow(since, (minutes, reason) =>
                         {
-                            if (sendingMinutes is not null || write is not null || status?.CanRequest != true)
+                            if (sendingMinutes is not null || channel.Busy || status?.CanRequest != true)
                                 return;
                             sendingMinutes = minutes;
-                            Send(new(Minutes: minutes, Reason: reason));
+                            channel.Send(new(Minutes: minutes, Reason: reason));
                         });
                         views.Add(view);
                         view.Bounds = monitor.Bounds;
@@ -122,7 +95,7 @@ internal static class Screen
                         throw new InvalidOperationException("No displays are available for the lock screen.");
                 }
                 foreach (var view in views)
-                    view.Update(status, write is null, sendingMinutes);
+                    view.Update(status, !channel.Busy, sendingMinutes);
 
                 if (!Sessions.IsUnlockedConsole(session))
                     return;
@@ -135,9 +108,9 @@ internal static class Screen
                         StringComparison.OrdinalIgnoreCase)) { }
                     input = Desktop.InputName();
                 }
-                if (string.Equals(input, name, StringComparison.OrdinalIgnoreCase) && !readyReported && write is null)
+                if (string.Equals(input, name, StringComparison.OrdinalIgnoreCase) && !readyReported && !channel.Busy)
                 {
-                    Send(new(Ready: true));
+                    channel.Send(new(Ready: true));
                     readyReported = true;
                 }
             }
@@ -156,7 +129,6 @@ internal static class Screen
         finally
         {
             timer.Stop();
-            stopping.Cancel();
             foreach (var view in views)
                 view.CloseForShutdown();
             try

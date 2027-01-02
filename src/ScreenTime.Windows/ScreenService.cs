@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -72,15 +71,13 @@ internal sealed class ScreenService : ServiceBase
         using var updater = new Updater(broker);
         var updates = updater.Run(mqttStop.Token);
         var reportedStart = false;
-        Helper? helper = null, tray = null;
-        var trayAfter = 0d;
-        var trayWarnAfter = DateTime.MinValue;
+        using var screen = new Supervisor(child, tray: false);
+        using var trayApp = new Supervisor(child, tray: true);
         TimeRequest? pending = null;
         var pendingWhileLocked = false;
         RequestResult? result = null;
         var requestAcknowledgements = 0;
         UsageSample previous = default;
-        var launchAfter = 0d;
 
         // Clears the pending request, tells Home Assistant how it ended, and records what the child sees.
         void Resolve(string type, RequestOutcome? outcome = null, int minutes = 0)
@@ -145,11 +142,10 @@ internal sealed class ScreenService : ServiceBase
                     Resolve("expired", RequestOutcome.Expired);
                 if (result is not null && now - result.At >= RequestState.ResultLifetime)
                     result = null;
-                for (var i = 0; i < 32 && broker.TryRead(out var message); i++)
+                while (broker.TryRead(out var message))
                 {
                     try
                     {
-                        var decision = message.Topic == "decision" ? Messages.ReadDecision(message.Payload, pending, now) : null;
                         switch (message.Topic)
                         {
                             case "rules" when Rules.Parse(message.Payload) is { } replacement:
@@ -163,27 +159,24 @@ internal sealed class ScreenService : ServiceBase
                                 Resolve("cancelled");
                                 Save();
                                 break;
-                            case "grant" when int.TryParse(message.Payload, NumberStyles.None,
-                                CultureInfo.InvariantCulture, out var minutes) && minutes is >= 0 and <= Messages.MaxGrantMinutes:
-                                if (minutes > 0 && policy.Rules is not null)
-                                {
-                                    policy.Grant(minutes);
-                                    Resolve("cancelled", RequestOutcome.Approved, minutes);
-                                    Save();
-                                }
+                            case "grant" when int.TryParse(message.Payload, NumberStyles.None, CultureInfo.InvariantCulture,
+                                out var minutes) && minutes is >= 1 and <= Messages.MaxGrantMinutes && policy.Rules is not null:
+                                policy.Grant(minutes);
+                                Resolve("cancelled", RequestOutcome.Approved, minutes);
+                                Save();
                                 break;
-                            case "decision" when decision is { } answer:
+                            // Decisions for a request that is no longer pending are ignored quietly.
+                            case "decision":
+                                if (Messages.ReadDecision(message.Payload, pending, now) is not { } answer)
+                                    break;
                                 if (answer.Approved)
                                 {
                                     policy.Grant(answer.Minutes);
+                                    Resolve("approved", RequestOutcome.Approved, answer.Minutes);
                                     Save();
                                 }
-                                if (answer.Approved)
-                                    Resolve("approved", RequestOutcome.Approved, answer.Minutes);
                                 else
                                     Resolve("denied", RequestOutcome.Denied);
-                                break;
-                            case "decision":
                                 break;
                             case "install" when message.Payload == "install":
                                 updater.RequestInstall();
@@ -201,78 +194,15 @@ internal sealed class ScreenService : ServiceBase
 
                 var shouldLock = policy.ShouldLock(wall);
                 var requestState = new RequestState(pending?.Minutes, result, broker.Available);
-                var wantHelper = session is not null && shouldLock;
-                if (helper is not null)
-                {
-                    if (!helper.Releasing && (helper.Exited || helper.Failed) && wantHelper && session == helper.Session)
-                    {
-                        Program.Log("The lock screen stopped unexpectedly; retrying.");
-                        launchAfter = clock + 5;
-                    }
-                    if (!wantHelper || session != helper.Session || helper.Failed)
-                        helper.Release();
-                    if (helper.Exited)
-                    {
-                        helper.Dispose();
-                        helper = null;
-                    }
-                }
-                if (wantHelper && helper is null && clock >= launchAfter)
-                {
-                    try
-                    {
-                        helper = new Helper(session!.Value, token, child, tray: false);
-                    }
-                    catch (Exception e) when (e is Win32Exception or IOException or ArgumentException)
-                    {
-                        Program.Log($"Could not launch the lock screen: {e.Message}", EventLogEntryType.Error);
-                        launchAfter = clock + 5;
-                    }
-                }
-                if (helper is { Releasing: false })
+                if (screen.Keep(shouldLock ? session : null, clock, token) is { } helper)
                 {
                     if (helper.TakeRequest() is { } asked)
-                    {
-                        if (shouldLock)
-                            await RequestTime(asked, true);
-                        else
-                            requestAcknowledgements++;
-                    }
-                    helper.SetStatus(new ScreenStatus(shouldLock ? policy.NextUnlock(wall) : null, requestState,
-                        shouldLock && pending is null && broker.Available, requestAcknowledgements));
+                        await RequestTime(asked, true);
+                    helper.SetStatus(new ScreenStatus(policy.NextUnlock(wall), requestState,
+                        pending is null && broker.Available, requestAcknowledgements));
                 }
                 // The tray runs for the whole child session, including while Windows or the lock screen is showing.
-                if (tray is not null)
-                {
-                    if (tray.Failed || (session is not null && session != tray.Session))
-                        tray.Release();
-                    if (tray.ExitCode is { } exitCode)
-                    {
-                        if (!tray.Releasing && DateTime.UtcNow >= trayWarnAfter)
-                        {
-                            var quickly = DateTime.UtcNow - tray.Started < TimeSpan.FromSeconds(10) ? "immediately" : "unexpectedly";
-                            Program.Log($"The tray exited {quickly} (exit code {exitCode}).");
-                            trayWarnAfter = DateTime.UtcNow.AddMinutes(10);
-                        }
-                        tray.Dispose();
-                        tray = null;
-                        trayAfter = clock + 5;
-                    }
-                }
-                if (session is not null && tray is null && clock >= trayAfter)
-                {
-                    try
-                    {
-                        tray = new Helper(session.Value, token, child, tray: true);
-                    }
-                    catch (Exception e) when (e is Win32Exception or IOException or ArgumentException or
-                        UnauthorizedAccessException)
-                    {
-                        Program.Log($"Could not launch the tray: {e.Message}", EventLogEntryType.Error);
-                        trayAfter = clock + 30;
-                    }
-                }
-                if (tray is { Releasing: false })
+                if (trayApp.Keep(session ?? trayApp.Current?.Session, clock, token, launch: session is not null) is { } tray)
                 {
                     if (tray.TakeRequest() is { } asked)
                         await RequestTime(asked, shouldLock);
@@ -286,9 +216,9 @@ internal sealed class ScreenService : ServiceBase
                 // A lock screen request is moot once the screen unlocks; a tray request stays pending.
                 if (!shouldLock && pending is not null && pendingWhileLocked)
                     Resolve("cancelled");
-                previous = shouldLock || helper is not null ? sample with { Session = null } : sample;
+                previous = shouldLock || screen.Current is not null ? sample with { Session = null } : sample;
                 broker.SetState(policy.Usage.Used, policy.Remaining,
-                    helper is { Ready: true } && session == helper.Session, pending);
+                    screen.Current is { Ready: true } shown && session == shown.Session, pending);
                 if (clock - lastSave >= 5)
                 {
                     Save();
@@ -303,8 +233,6 @@ internal sealed class ScreenService : ServiceBase
         }
         finally
         {
-            helper?.Dispose();
-            tray?.Dispose();
             Save();
             mqttStop.Cancel();
             try { await mqtt; }
