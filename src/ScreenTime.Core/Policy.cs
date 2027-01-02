@@ -139,14 +139,25 @@ public sealed class Policy(Rules? rules, DayUsage usage)
     // Seconds until the screen locks (limit or end of allowed hours, plus extra time); null if no lock is coming.
     public double? SecondsLeft(DateTime local)
     {
-        if (Rules is null)
+        if (Rules is not { } rules)
             return null;
         if (ShouldLock(local))
             return 0;
-        var window = Rules.Allows(local) ? (Rules.AllowedUntil(local) - local)?.TotalSeconds ?? double.PositiveInfinity : 0;
+
+        double ScheduledSeconds(DateTime at) => rules.Allows(at)
+            ? (rules.AllowedUntil(at) - at)?.TotalSeconds ?? double.PositiveInfinity : 0;
+
         var budget = DailyUnlimited ? double.PositiveInfinity : RegularLeft;
-        var regular = Math.Min(window, budget);
-        return double.IsPositiveInfinity(regular) ? null : regular + Usage.Extra;
+        var seconds = Math.Min(ScheduledSeconds(local), budget) + Usage.Extra;
+        var midnight = local.Date.AddDays(1);
+        var untilMidnight = (midnight - local).TotalSeconds;
+        if (seconds >= untilMidnight)
+        {
+            var nextLimit = rules.DailyMinutes[midnight.DayOfWeek];
+            var nextBudget = nextLimit == 1440 ? double.PositiveInfinity : nextLimit * 60;
+            seconds = untilMidnight + Math.Min(ScheduledSeconds(midnight), nextBudget);
+        }
+        return double.IsPositiveInfinity(seconds) ? null : seconds;
     }
 
     public bool ShouldLock(DateTime local) => Rules is not null &&
