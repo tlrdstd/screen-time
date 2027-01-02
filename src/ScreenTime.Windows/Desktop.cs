@@ -44,11 +44,7 @@ internal sealed class Desktop : SafeHandleZeroOrMinusOneIsInvalid
             ? name.ToString() : null;
     }
 
-    internal void Activate()
-    {
-        if (!SwitchDesktop(this))
-            throw new Win32Exception();
-    }
+    internal bool Activate() => SwitchDesktop(this);
 
     [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern Desktop CreateDesktop(string name, IntPtr device, IntPtr mode, uint flags,
