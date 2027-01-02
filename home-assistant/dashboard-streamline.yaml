@@ -2,7 +2,7 @@
 # Marketplace). It shows the same cards as dashboard.yaml from one template.
 # For each child, copy the section at the end and set its variables: name,
 # device (the deviceId), entity (the deviceId with - replaced by _) and helper
-# (the schedule and daily-minutes helpers' name, usually the same as entity).
+# (the schedule and daily-limit helpers' name, usually the same as entity).
 streamline_templates:
   screen_time_child:
     card:
@@ -24,13 +24,27 @@ streamline_templates:
             - type: tile
               entity: binary_sensor.screen_time_[[entity]]_locked
               name: Locked
-            - type: tile
-              entity: input_number.[[helper]]_daily_minutes
-              name: Daily limit
         - type: tile
           entity: schedule.[[helper]]
           name: Allowed hours
           state_content: [state, next_event]
+        - type: entities
+          title: Daily limits
+          entities:
+            - entity: input_number.[[helper]]_monday_minutes
+              name: Monday
+            - entity: input_number.[[helper]]_tuesday_minutes
+              name: Tuesday
+            - entity: input_number.[[helper]]_wednesday_minutes
+              name: Wednesday
+            - entity: input_number.[[helper]]_thursday_minutes
+              name: Thursday
+            - entity: input_number.[[helper]]_friday_minutes
+              name: Friday
+            - entity: input_number.[[helper]]_saturday_minutes
+              name: Saturday
+            - entity: input_number.[[helper]]_sunday_minutes
+              name: Sunday
 
         - type: conditional
           conditions:

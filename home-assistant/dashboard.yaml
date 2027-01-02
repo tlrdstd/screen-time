@@ -24,13 +24,28 @@ views:
             entity: binary_sensor.screen_time_child_pc_locked
             name: Locked
           - type: tile
-            entity: input_number.child_pc_daily_minutes
-            name: Daily limit
-          - type: tile
             entity: schedule.child_pc
             name: Allowed hours
             state_content: [state, next_event]
             grid_options: { columns: 12 }
+          - type: entities
+            title: Daily limits
+            grid_options: { columns: 12 }
+            entities:
+              - entity: input_number.child_pc_monday_minutes
+                name: Monday
+              - entity: input_number.child_pc_tuesday_minutes
+                name: Tuesday
+              - entity: input_number.child_pc_wednesday_minutes
+                name: Wednesday
+              - entity: input_number.child_pc_thursday_minutes
+                name: Thursday
+              - entity: input_number.child_pc_friday_minutes
+                name: Friday
+              - entity: input_number.child_pc_saturday_minutes
+                name: Saturday
+              - entity: input_number.child_pc_sunday_minutes
+                name: Sunday
 
           - type: heading
             heading: Pending request

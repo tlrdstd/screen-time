@@ -1,4 +1,5 @@
-# Example automation: create a native Schedule helper and an Input number helper.
+# Example automation: create a native Schedule helper and seven Input number helpers,
+# input_number.child_pc_monday_minutes to input_number.child_pc_sunday_minutes.
 # Replace child_pc and child-pc with the helper entity IDs and deviceId respectively.
 alias: Screen time - publish child PC rules
 triggers:
@@ -7,12 +8,25 @@ triggers:
   - trigger: state
     entity_id:
       - schedule.child_pc
-      - input_number.child_pc_daily_minutes
+      - input_number.child_pc_monday_minutes
+      - input_number.child_pc_tuesday_minutes
+      - input_number.child_pc_wednesday_minutes
+      - input_number.child_pc_thursday_minutes
+      - input_number.child_pc_friday_minutes
+      - input_number.child_pc_saturday_minutes
+      - input_number.child_pc_sunday_minutes
   - trigger: time_pattern
     minutes: "/5"
 actions:
+  - variables:
+      minutes: >-
+        {%- set ns = namespace(days={}) -%}
+        {%- for day in ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] -%}
+          {%- set ns.days = dict(ns.days, **{day: states('input_number.child_pc_' ~ day ~ '_minutes') | int(-1)}) -%}
+        {%- endfor -%}
+        {{ ns.days }}
   - condition: template
-    value_template: "{{ has_value('schedule.child_pc') and has_value('input_number.child_pc_daily_minutes') }}"
+    value_template: "{{ has_value('schedule.child_pc') and minutes.values() | min >= 0 }}"
   - action: schedule.get_schedule
     target:
       entity_id: schedule.child_pc
@@ -31,6 +45,5 @@ actions:
           {%- endfor -%}
           {%- set ns.week = dict(ns.week, **{day: b.items}) -%}
         {%- endfor -%}
-        {{ {'dailyMinutes': states('input_number.child_pc_daily_minutes') | int(-1),
-            'week': ns.week} | to_json }}
+        {{ {'dailyMinutes': minutes, 'week': ns.week} | to_json }}
 mode: single
