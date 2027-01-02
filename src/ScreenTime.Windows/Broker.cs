@@ -60,13 +60,8 @@ internal sealed class Broker : IDisposable
     internal void SetState(double used, double remaining, bool locked, TimeRequest? pending) =>
         Volatile.Write(ref latest, new(config.Child, (int)(used / 60), (int)Math.Ceiling(remaining / 60), locked, pending));
 
-    // Events wait in memory while Home Assistant is unreachable; the oldest are dropped past 100.
-    internal void Event(RequestEvent value)
-    {
-        events.Enqueue(value);
-        while (events.Count > 100)
-            events.TryDequeue(out _);
-    }
+    // Events wait in memory while Home Assistant is unreachable.
+    internal void Event(RequestEvent value) => events.Enqueue(value);
 
     internal void SetUpdate(string value) => Volatile.Write(ref update, value);
 
