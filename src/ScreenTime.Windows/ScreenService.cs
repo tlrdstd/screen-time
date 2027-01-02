@@ -91,6 +91,14 @@ internal sealed class ScreenService : ServiceBase
         var launchAfter = 0d;
         DateTime? lastLock = saved.Usage.ManualLock;
 
+        // Clears the pending request and tells Home Assistant how it ended.
+        void Resolve(string type, int? minutes = null)
+        {
+            if (pending is not null)
+                broker.Event(RequestEvent.For(type, pending, DateTimeOffset.UtcNow, minutes));
+            pending = null;
+        }
+
         void Save()
         {
             var state = new SavedUsage(rawRules, policy.Usage);
@@ -127,7 +135,7 @@ internal sealed class ScreenService : ServiceBase
 
                 if (pending is not null && now >= pending.Expires)
                 {
-                    pending = null;
+                    Resolve("expired");
                     requestStatus = "Request expired.";
                 }
                 for (var i = 0; i < 32 && broker.TryRead(out var message); i++)
@@ -137,7 +145,8 @@ internal sealed class ScreenService : ServiceBase
                         var decision = message switch
                         {
                             ("decision", var payload) => Messages.ReadDecision(payload, pending, now),
-                            ("approve" or "deny", "PRESS") when pending is not null => new Decision(pending.Id, message.Topic == "approve"),
+                            ("approve" or "deny", "PRESS") when pending is not null =>
+                                new Decision(pending.Id, message.Topic == "approve", pending.Minutes),
                             _ => null
                         };
                         switch (message.Topic)
@@ -150,29 +159,29 @@ internal sealed class ScreenService : ServiceBase
                                 break;
                             case "lock" when message.Payload == "LOCK" && policy.Rules is not null:
                                 policy.Lock(wall);
-                                pending = null;
+                                Resolve("cancelled");
                                 showApprovalUntil = 0;
                                 requestStatus = "";
                                 break;
                             case "grant" when int.TryParse(message.Payload, NumberStyles.None,
-                                CultureInfo.InvariantCulture, out var minutes) && minutes is >= 0 and <= 120:
+                                CultureInfo.InvariantCulture, out var minutes) && minutes is >= 0 and <= Messages.MaxGrantMinutes:
                                 if (minutes > 0 && policy.Rules is not null)
                                 {
                                     policy.Grant(minutes);
-                                    requestStatus = "Approved.";
-                                    pending = null;
+                                    requestStatus = $"Approved {minutes} minutes.";
+                                    Resolve("cancelled");
                                     Save();
                                 }
                                 break;
                             case "decision" or "approve" or "deny" when decision is { } answer:
                                 if (answer.Approved)
                                 {
-                                    policy.Grant(pending!.Minutes);
+                                    policy.Grant(answer.Minutes);
                                     Save();
                                     showApprovalUntil = awake + 0.75;
                                 }
-                                requestStatus = answer.Approved ? "Approved." : "Denied.";
-                                pending = null;
+                                requestStatus = answer.Approved ? $"Approved {answer.Minutes} minutes." : "Denied.";
+                                Resolve(answer.Approved ? "approved" : "denied", answer.Approved ? answer.Minutes : null);
                                 break;
                             case "decision" or "approve" or "deny":
                                 break;
@@ -233,9 +242,10 @@ internal sealed class ScreenService : ServiceBase
                             if (await broker.Request(request, token))
                             {
                                 pending = request;
+                                broker.Event(RequestEvent.For("requested", request, request.Requested));
                                 Program.Log($"Published screen time request {request.Id} for {requested} minutes.",
                                     EventLogEntryType.Information);
-                                requestStatus = $"Request sent for {requested} minutes \u2014 waiting for a parent.";
+                                requestStatus = $"Requested {requested} minutes. Waiting for approval.";
                             }
                             else
                                 requestStatus = "Home Assistant is unavailable.";
@@ -249,7 +259,7 @@ internal sealed class ScreenService : ServiceBase
                         shouldLock && pending is null && broker.Available, requestAcknowledgements));
                 }
                 if (!shouldLock && pending is not null)
-                    pending = null;
+                    Resolve("cancelled");
                 if (!shouldLock && !showingApproval)
                     requestStatus = "";
                 previous = shouldLock || helper is not null ? sample with { Session = null } : sample;

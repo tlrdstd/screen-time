@@ -1,0 +1,246 @@
+# Screen Time package: shared scripts and automations for every Screen Time computer.
+# Copy to /config/packages/screen_time.yaml (see the README). Edit only the phone list in
+# screen_time_notify_parents and, if your dashboard path differs, `dashboard` below.
+
+script:
+  screen_time_notify_parents:
+    alias: Screen time - notify parents
+    mode: parallel
+    fields:
+      title: { selector: { text: } }
+      message: { required: true, selector: { text: } }
+      data: { selector: { object: } }
+    sequence:
+      # One action per parent phone (Home Assistant Companion app notify actions).
+      - action: notify.mobile_app_parent_phone
+        continue_on_error: true
+        data:
+          title: "{{ title | default('') }}"
+          message: "{{ message }}"
+          data: "{{ data | default({}) }}"
+
+  screen_time_approve:
+    alias: Screen time - approve request
+    mode: parallel
+    fields: &fields
+      device:
+        description: The computer's deviceId, for example child-pc.
+        required: true
+        selector: { text: }
+      minutes:
+        description: Minutes to approve. Leave empty to approve the requested amount.
+        selector: { number: { min: 1, max: 120, unit_of_measurement: min } }
+      request:
+        description: Optional request id; ignored if a different request is pending.
+        selector: { text: }
+      by:
+        description: Optional name of the person acting. Defaults to the signed-in person.
+        selector: { text: }
+    variables: &variables
+      sensor: "{{ 'sensor.screen_time_' ~ (device | replace('-', '_') | lower) ~ '_pending_request' }}"
+      child: "{{ state_attr(sensor, 'child') or device }}"
+      pending_id: "{{ state_attr(sensor, 'id') }}"
+      requested: "{{ state_attr(sensor, 'minutes') | int(0) }}"
+      reason: "{{ state_attr(sensor, 'reason') or '' }}"
+      asked_at: >-
+        {% set t = as_datetime(state_attr(sensor, 'requested'), none) %}
+        {{ (t | as_local).strftime('%-I:%M %p') if t else 'an unknown time' }}
+      # Logbook entries are attributed to the locked sensor so the Activity card shows only these.
+      locked: "{{ 'binary_sensor.screen_time_' ~ (device | replace('-', '_') | lower) ~ '_locked' }}"
+      details: >-
+        requested {{ requested }} min at {{ asked_at }}{{ (", '" ~ reason ~ "'") if reason }}
+      matches: >-
+        {{ pending_id is string and (request is not defined or not request or request == pending_id) }}
+    sequence:
+      # `context` only exists once the sequence runs, not in script-level variables.
+      - &actor
+        variables:
+          actor: >-
+            {{ by if by is defined and by else
+               states.person | selectattr('attributes.user_id', 'eq', context.user_id if context is defined else none)
+               | map(attribute='name') | first | default('Someone') }}
+      - variables:
+          grant: "{{ minutes | int(0) if minutes is defined and minutes else requested }}"
+      - condition: template
+        value_template: "{{ matches and 0 < grant <= 120 }}"
+      - action: mqtt.publish
+        data:
+          topic: "screen-time/{{ device }}/decision"
+          qos: 1
+          retain: false
+          payload: "{{ {'id': pending_id, 'approved': true, 'minutes': grant} | to_json }}"
+      - action: logbook.log
+        data:
+          name: "{{ child }}"
+          message: "{{ actor }} approved {{ grant }} min for {{ child }} ({{ details }})"
+          entity_id: "{{ locked }}"
+
+  screen_time_deny:
+    alias: Screen time - deny request
+    mode: parallel
+    fields: *fields
+    variables: *variables
+    sequence:
+      - *actor
+      - condition: template
+        value_template: "{{ matches }}"
+      - action: mqtt.publish
+        data:
+          topic: "screen-time/{{ device }}/decision"
+          qos: 1
+          retain: false
+          payload: "{{ {'id': pending_id, 'approved': false} | to_json }}"
+      - action: logbook.log
+        data:
+          name: "{{ child }}"
+          message: "{{ actor }} denied {{ child }}'s request ({{ details }})"
+          entity_id: "{{ locked }}"
+
+  screen_time_grant:
+    alias: Screen time - grant extra time
+    mode: parallel
+    fields:
+      device: { required: true, selector: { text: } }
+      minutes: { required: true, selector: { number: { min: 1, max: 120, unit_of_measurement: min } } }
+      by: { selector: { text: } }
+    variables: *variables
+    sequence:
+      - *actor
+      - condition: template
+        value_template: "{{ 0 < minutes | int(0) <= 120 }}"
+      - action: mqtt.publish
+        data:
+          topic: "screen-time/{{ device }}/grant"
+          qos: 1
+          retain: false
+          payload: "{{ minutes | int }}"
+      - action: logbook.log
+        data:
+          name: "{{ child }}"
+          message: "{{ actor }} granted {{ child }} {{ minutes | int }} extra min"
+          entity_id: "{{ locked }}"
+
+  screen_time_lock:
+    alias: Screen time - lock now
+    mode: parallel
+    fields:
+      device: { required: true, selector: { text: } }
+      by: { selector: { text: } }
+    variables: *variables
+    sequence:
+      - *actor
+      - action: mqtt.publish
+        data:
+          topic: "screen-time/{{ device }}/lock"
+          qos: 1
+          retain: false
+          payload: LOCK
+      - action: logbook.log
+        data:
+          name: "{{ child }}"
+          message: "{{ actor }} locked {{ child }}'s computer"
+          entity_id: "{{ locked }}"
+
+automation:
+  - id: screen_time_request_notification
+    alias: Screen time - request notification
+    description: Notify parents of a time request, apply Approve or Deny from a phone (recording who pressed it), and clear the notification once the request is resolved anywhere.
+    mode: parallel
+    max: 20
+    triggers:
+      - trigger: mqtt
+        topic: screen-time/+/request
+        qos: 1
+    variables:
+      dashboard: /screen-time/family
+      device: "{{ trigger.topic.split('/')[1] }}"
+      sensor: "{{ 'sensor.screen_time_' ~ (device | replace('-', '_') | lower) ~ '_pending_request' }}"
+      request: "{{ trigger.payload_json }}"
+      reason: "{{ request.reason if request.reason is string else '' }}"
+      prefix: "{{ 'SCREEN_TIME|' ~ device ~ '|' ~ request.id ~ '|' }}"
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ request is mapping and request.id is string and request.child is string
+             and request.minutes in [15, 30, 60]
+             and as_timestamp(request.expires, 0) > as_timestamp(now()) }}
+    actions:
+      - wait_template: "{{ state_attr(sensor, 'id') == request.id }}"
+        timeout: 5
+        continue_on_timeout: false
+      - action: script.screen_time_notify_parents
+        data:
+          title: Screen time request
+          message: "{{ request.child }} asks for {{ request.minutes }} more minutes{{ (': ' ~ reason) if reason }}."
+          data:
+            tag: "{{ request.id }}"
+            clickAction: "{{ dashboard }}"
+            url: "{{ dashboard }}"
+            # "Approve <requested>", "Approve 30 min" when less than requested, then "Deny".
+            actions: >-
+              {%- set ns = namespace(items=[]) -%}
+              {%- for m in [request.minutes, 30] | unique if m <= request.minutes -%}
+                {%- set ns.items = ns.items + [{'action': prefix ~ m, 'title': 'Approve ' ~ m ~ ' min'}] -%}
+              {%- endfor -%}
+              {{ ns.items + [{'action': prefix ~ 'DENY', 'title': 'Deny'}] }}
+      # Wait for a phone action, or for the request to be resolved anywhere else.
+      - wait_for_trigger:
+          - trigger: event
+            event_type: mobile_app_notification_action
+            event_data: { action: "{{ prefix ~ request.minutes }}" }
+          - trigger: event
+            event_type: mobile_app_notification_action
+            event_data: { action: "{{ prefix ~ 30 }}" }
+          - trigger: event
+            event_type: mobile_app_notification_action
+            event_data: { action: "{{ prefix ~ 'DENY' }}" }
+          - trigger: template
+            value_template: "{{ state_attr(sensor, 'id') != request.id }}"
+        timeout:
+          seconds: "{{ ([0, as_timestamp(request.expires, 0) - as_timestamp(now())] | max | int) + 5 }}"
+      - if: "{{ wait.trigger is not none and wait.trigger.platform == 'event' }}"
+        then:
+          - variables:
+              choice: "{{ wait.trigger.event.data.action.split('|')[3] }}"
+              by: >-
+                {{ states.person | selectattr('attributes.user_id', 'eq', wait.trigger.event.context.user_id)
+                   | map(attribute='name') | first | default('Someone') }}
+          - if: "{{ choice == 'DENY' }}"
+            then:
+              - action: script.screen_time_deny
+                data: { device: "{{ device }}", request: "{{ request.id }}", by: "{{ by }}" }
+            else:
+              - action: script.screen_time_approve
+                data: { device: "{{ device }}", request: "{{ request.id }}", minutes: "{{ choice | int }}", by: "{{ by }}" }
+          - wait_template: "{{ state_attr(sensor, 'id') != request.id }}"
+            timeout: 10
+      - action: script.screen_time_notify_parents
+        data:
+          message: clear_notification
+          data:
+            tag: "{{ request.id }}"
+
+  - id: screen_time_request_history
+    alias: Screen time - request history
+    description: Record each request and requests that ended without a parent's decision.
+    mode: queued
+    triggers:
+      - trigger: mqtt
+        topic: screen-time/+/event
+    variables:
+      info: "{{ trigger.payload_json }}"
+      device: "{{ trigger.topic.split('/')[1] }}"
+      reason: "{{ (\" ('\" ~ info.reason ~ \"')\") if info.reason is string else '' }}"
+    conditions:
+      - condition: template
+        value_template: "{{ info is mapping and info.type in ['requested', 'expired', 'cancelled'] }}"
+    actions:
+      - action: logbook.log
+        data:
+          name: "{{ info.child }}"
+          entity_id: "{{ 'binary_sensor.screen_time_' ~ (device | replace('-', '_') | lower) ~ '_locked' }}"
+          message: >-
+            {{ info.child }} {% if info.type == 'requested' %}asked for {{ info.requestedMinutes }} min{{ reason }}
+            {%- elif info.type == 'expired' %}got no answer to a request for {{ info.requestedMinutes }} min{{ reason }}
+            {%- else %}had a request for {{ info.requestedMinutes }} min closed by extra time, a lock, or the schedule
+            {%- endif %}

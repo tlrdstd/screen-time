@@ -1,30 +1,146 @@
-# Example manual dashboard card. Replace entity IDs with the IDs in your installation.
-type: vertical-stack
-cards:
-  - type: entities
-    title: Child PC screen time
-    entities:
-      - schedule.child_pc
-      - input_number.child_pc_daily_minutes
-      - sensor.example_child_screen_time_time_used_today
-      - sensor.example_child_screen_time_time_remaining
-      - binary_sensor.example_child_screen_time_screen_locked
-      - button.example_child_screen_time_lock_now
-      - number.example_child_screen_time_grant_extra_time
-  - type: conditional
-    conditions:
-      - condition: state
-        entity: sensor.screen_time_child_pc_pending_request
-        state_not: ["None", "unknown", "unavailable"]
-    card:
-      type: entities
-      entities:
-        - sensor.screen_time_child_pc_pending_request
-        - button.screen_time_child_pc_approve_request
-        - button.screen_time_child_pc_deny_request
-  - type: history-graph
-    title: Usage history
-    hours_to_show: 48
-    entities:
-      - sensor.example_child_screen_time_time_used_today
-      - binary_sensor.example_child_screen_time_screen_locked
+# Screen Time dashboard (sections view). Create a dashboard with the URL "screen-time",
+# open its raw configuration editor, and paste this file. For each child, copy the
+# section and replace "Example Child", child-pc (the deviceId) and child_pc (the
+# deviceId with - replaced by _, also used for the schedule and limit helpers).
+title: Screen Time
+views:
+  - title: Family
+    path: family
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Example Child
+            icon: mdi:monitor-account
+          - type: tile
+            entity: sensor.screen_time_child_pc_used
+            name: Used today
+          - type: tile
+            entity: sensor.screen_time_child_pc_remaining
+            name: Remaining
+          - type: tile
+            entity: binary_sensor.screen_time_child_pc_locked
+            name: Locked
+          - type: tile
+            entity: input_number.child_pc_daily_minutes
+            name: Daily limit
+          - type: tile
+            entity: schedule.child_pc
+            name: Allowed hours
+            state_content: [state, next_event]
+            grid_options: { columns: 12 }
+
+          - type: heading
+            heading: Pending request
+            heading_style: subtitle
+            visibility: &pending
+              - condition: state
+                entity: sensor.screen_time_child_pc_pending_request
+                state_not: ["None", "unknown", "unavailable"]
+          - type: markdown
+            visibility: *pending
+            content: >-
+              {%- set s = 'sensor.screen_time_child_pc_pending_request' -%}
+              {%- set at = as_datetime(state_attr(s, 'requested'), none) -%}
+              {%- set until = as_datetime(state_attr(s, 'expires'), none) -%}
+              **{{ state_attr(s, 'minutes') }} min** requested
+              {{- (' at ' ~ (at | as_local).strftime('%-I:%M %p')) if at }}
+              {{- (', expires ' ~ (until | as_local).strftime('%-I:%M %p')) if until }}.
+              {{ ('Reason: ' ~ state_attr(s, 'reason')) if state_attr(s, 'reason') else 'No reason given.' }}
+          # Approve buttons are offered up to the requested amount.
+          - type: button
+            name: Approve 60 min
+            icon: mdi:check
+            grid_options: { columns: 3, rows: 1 }
+            tap_action:
+              action: perform-action
+              perform_action: script.screen_time_approve
+              data: { device: child-pc, minutes: 60 }
+            visibility:
+              - condition: state
+                entity: sensor.screen_time_child_pc_pending_request
+                state: "60 minutes"
+          - type: button
+            name: Approve 30 min
+            icon: mdi:check
+            grid_options: { columns: 3, rows: 1 }
+            tap_action:
+              action: perform-action
+              perform_action: script.screen_time_approve
+              data: { device: child-pc, minutes: 30 }
+            visibility:
+              - condition: state
+                entity: sensor.screen_time_child_pc_pending_request
+                state: ["60 minutes", "30 minutes"]
+          - type: button
+            name: Approve 15 min
+            icon: mdi:check
+            grid_options: { columns: 3, rows: 1 }
+            tap_action:
+              action: perform-action
+              perform_action: script.screen_time_approve
+              data: { device: child-pc, minutes: 15 }
+            visibility: *pending
+          - type: button
+            name: Deny
+            icon: mdi:close
+            grid_options: { columns: 3, rows: 1 }
+            tap_action:
+              action: perform-action
+              perform_action: script.screen_time_deny
+              data: { device: child-pc }
+            visibility: *pending
+
+          - type: heading
+            heading: Quick actions
+            heading_style: subtitle
+          - type: button
+            name: "+15"
+            icon: mdi:timer-plus-outline
+            grid_options: { columns: 3, rows: 1 }
+            tap_action:
+              action: perform-action
+              perform_action: script.screen_time_grant
+              data: { device: child-pc, minutes: 15 }
+          - type: button
+            name: "+30"
+            icon: mdi:timer-plus-outline
+            grid_options: { columns: 3, rows: 1 }
+            tap_action:
+              action: perform-action
+              perform_action: script.screen_time_grant
+              data: { device: child-pc, minutes: 30 }
+          - type: button
+            name: "+60"
+            icon: mdi:timer-plus-outline
+            grid_options: { columns: 3, rows: 1 }
+            tap_action:
+              action: perform-action
+              perform_action: script.screen_time_grant
+              data: { device: child-pc, minutes: 60 }
+          - type: button
+            name: Lock now
+            icon: mdi:lock
+            grid_options: { columns: 3, rows: 1 }
+            tap_action:
+              action: perform-action
+              perform_action: script.screen_time_lock
+              data: { device: child-pc }
+              confirmation:
+                text: Lock Example Child's computer now?
+
+          - type: history-graph
+            title: Time used, last 7 days
+            hours_to_show: 168
+            grid_options: { columns: 12 }
+            entities:
+              - entity: sensor.screen_time_child_pc_used
+                name: Used
+          - type: logbook
+            title: Activity
+            hours_to_show: 72
+            grid_options: { columns: 12 }
+            target:
+              entity_id: binary_sensor.screen_time_child_pc_locked
