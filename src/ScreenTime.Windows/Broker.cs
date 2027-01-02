@@ -186,9 +186,6 @@ internal sealed class Broker : IDisposable
             ["json_attributes_topic"] = $"{root}/state",
             ["json_attributes_template"] = "{{ dict(value_json.pending or {}, child=value_json.child) | to_json }}"
         }, token);
-        // One-time migration: remove controls discovered by 0.3.0 and earlier. Remove after 0.4.0.
-        foreach (var (component, key) in new[] { ("button", "lock"), ("number", "grant"), ("button", "approve"), ("button", "deny") })
-            await Publish($"homeassistant/{component}/screen_time_{config.DeviceId}/{key}/config", "", true, token);
         await Entity("update", "update", "Screen Time app", new()
         {
             ["state_topic"] = $"{root}/update", ["command_topic"] = $"{root}/install",
