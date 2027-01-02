@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace ScreenTime;
 
@@ -53,10 +52,12 @@ public sealed record ScreenStatus(DateTime? NextUnlock, RequestState Request, bo
 // A request from the tray or lock screen, or with App set, the tray's foreground executable ("" for none).
 public sealed record HelperMessage(int Minutes, string? Reason = null, string? App = null);
 
-// Sent to the child's tray; remaining seconds are rounded up so zero is not shown before time runs out.
-public sealed record TrayStatus(string Child, int UsedMinutes, int? DailyLeftMinutes, int? LeftSeconds,
+// Sent to the child's tray; minutes are rounded up so "1 min" means under a minute is left.
+public sealed record TrayStatus(string Child, int UsedMinutes, int? DailyLeftMinutes, int? LeftMinutes,
     DateTime? AllowedUntil, bool Locked, RequestState Request, bool CanRequest)
 {
+    public static readonly int[] WarningMinutes = [10, 5, 1];
+
     public static string Duration(int minutes) =>
         minutes < 60 ? $"{minutes} min" : minutes % 60 == 0 ? $"{minutes / 60} h" : $"{minutes / 60} h {minutes % 60} min";
 
@@ -74,23 +75,13 @@ public sealed record TrayStatus(string Child, int UsedMinutes, int? DailyLeftMin
         }
     }
 
-    [JsonIgnore]
-    public int CountdownStage => this is { Locked: false, DailyLeftMinutes: not null } ? LeftSeconds switch
+    // The smallest warning threshold crossed between two readings, if a warning should be shown.
+    public static int? Warning(int? previousLeft, TrayStatus current)
     {
-        > 0 and <= 120 => 2,
-        > 120 and <= 900 => 1,
-        _ => 0
-    } : 0;
-
-    [JsonIgnore]
-    public string Countdown
-    {
-        get
-        {
-            var seconds = LeftSeconds.GetValueOrDefault();
-            return seconds < 3600 ? $"{seconds / 60}:{seconds % 60:00}" :
-                $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}";
-        }
+        if (current is not { LeftMinutes: > 0 and var left, Locked: false, Request.Pending: null } || previousLeft is not { } before)
+            return null;
+        var crossed = WarningMinutes.Where(t => left <= t && before > t).ToArray();
+        return crossed.Length == 0 ? null : crossed.Min();
     }
 }
 
