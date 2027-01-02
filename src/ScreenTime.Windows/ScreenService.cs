@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text.Json;
@@ -27,6 +28,7 @@ internal sealed class ScreenService : ServiceBase
 
     protected override void OnStart(string[] args)
     {
+        AllowUsersToRunApp();
         var config = Configuration.Load(Path.Combine(DataDirectory, "config.json"));
         var child = (SecurityIdentifier)new NTAccount(config.Account).Translate(typeof(SecurityIdentifier));
         stopping = new();
@@ -45,6 +47,37 @@ internal sealed class ScreenService : ServiceBase
                 Stop();
             }
         });
+    }
+
+    // The tray runs as the child, who needs to read and run the app but nothing else under ScreenTime.
+    // The updater installs a fresh app folder, so this is reapplied at every start.
+    private static void AllowUsersToRunApp()
+    {
+        try
+        {
+            var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+            var app = new DirectoryInfo(AppContext.BaseDirectory);
+            foreach (var (folder, inherit) in new[] { (app.Parent!, InheritanceFlags.None),
+                (app, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit) })
+            {
+                var security = folder.GetAccessControl();
+                var rule = new FileSystemAccessRule(users, FileSystemRights.ReadAndExecute, inherit,
+                    PropagationFlags.None, AccessControlType.Allow);
+                var present = security.GetAccessRules(true, false, typeof(SecurityIdentifier))
+                    .OfType<FileSystemAccessRule>().Any(r => r.IdentityReference == users &&
+                        r.AccessControlType == AccessControlType.Allow && r.InheritanceFlags == inherit &&
+                        r.PropagationFlags == PropagationFlags.None &&
+                        (r.FileSystemRights & FileSystemRights.ReadAndExecute) == FileSystemRights.ReadAndExecute);
+                if (present)
+                    continue;
+                security.AddAccessRule(rule);
+                folder.SetAccessControl(security);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            Program.Log($"Could not let the child's account run the tray: {e.Message}");
+        }
     }
 
     protected override void OnSessionChange(SessionChangeDescription change) =>
@@ -84,6 +117,7 @@ internal sealed class ScreenService : ServiceBase
         var reportedStart = false;
         Helper? helper = null, tray = null;
         var trayAfter = 0d;
+        var trayWarnAfter = DateTime.MinValue;
         TimeRequest? pending = null;
         var pendingWhileLocked = false;
         var statusUntil = 0d;
@@ -279,8 +313,14 @@ internal sealed class ScreenService : ServiceBase
                 {
                     if (tray.Failed || (session is not null && session != tray.Session))
                         tray.Release();
-                    if (tray.Exited)
+                    if (tray.ExitCode is { } exitCode)
                     {
+                        if (!tray.Releasing && DateTime.UtcNow >= trayWarnAfter)
+                        {
+                            var quickly = DateTime.UtcNow - tray.Started < TimeSpan.FromSeconds(10) ? "immediately" : "unexpectedly";
+                            Program.Log($"The tray exited {quickly} (exit code {exitCode}).");
+                            trayWarnAfter = DateTime.UtcNow.AddMinutes(10);
+                        }
                         tray.Dispose();
                         tray = null;
                         trayAfter = awake + 5;

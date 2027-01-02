@@ -154,7 +154,9 @@ shared and needs no changes.
    use your usual organization-approved way to run the trusted script.
 4. The installer registers `ScreenTime` as an automatic LocalSystem service.
    `%ProgramFiles%\ScreenTime\app` holds replaceable binaries and `data` holds
-   the protected configuration and cached state. To replace a test build
+   the protected configuration and cached state. Standard users can read and
+   run `app` (the child's tray runs from it) but cannot open `data`; the
+   service reapplies this at every start. To replace a test build
    manually, stop the service, replace the contents of `app` with the new
    publish output, and start the service. Installed builds can then update
    themselves from GitHub releases. Keep `data` in place. To update settings, stop the

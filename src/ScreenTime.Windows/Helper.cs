@@ -4,12 +4,14 @@ using System.IO.Pipes;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 
 namespace ScreenTime;
 
 internal sealed class Helper : IDisposable
 {
-    private readonly Process process;
+    private readonly SafeProcessHandle process;
+    private const uint StillActive = 259;
     private readonly NamedPipeServerStream pipe;
     private readonly CancellationTokenSource stopping;
     private readonly Task exchange;
@@ -20,7 +22,9 @@ internal sealed class Helper : IDisposable
 
     internal uint Session { get; }
     internal bool Ready => ready;
-    internal bool Exited => process.HasExited;
+    internal DateTime Started { get; } = DateTime.UtcNow;
+    internal bool Exited => ExitCode is not null;
+    internal uint? ExitCode => Sessions.GetExitCodeProcess(process, out var code) && code != StillActive ? code : null;
     internal bool Failed => !Releasing && exchange.IsCompleted;
     internal bool Releasing { get; private set; }
 
