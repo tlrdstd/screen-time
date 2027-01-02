@@ -141,6 +141,14 @@ copy of the rules automation with its helpers and topic; and copy the dashboard
 section, replacing the child's name, deviceId and entity IDs. The package is
 shared and needs no changes.
 
+Optionally, to add each child in a few lines instead of copying the whole
+section, install **Streamline Card** from the
+[Marketplace](http://homeassistant.local:8123/marketplace) and paste
+[dashboard-streamline.yaml](home-assistant/dashboard-streamline.yaml) instead.
+It shows the same cards from one template; each child's section sets only its
+name, deviceId, entity and helper names. The plain `dashboard.yaml` needs no
+add-ons.
+
 ## Install on the Windows test virtual machine
 
 1. Sign in as the test child and run `whoami`. Use that exact Windows account

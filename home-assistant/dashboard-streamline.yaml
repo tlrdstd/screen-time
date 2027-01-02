@@ -1,0 +1,184 @@
+# Optional Screen Time dashboard using Streamline Card (install it from the
+# Marketplace). It shows the same cards as dashboard.yaml from one template.
+# For each child, copy the section at the end and set its variables: name,
+# device (the deviceId), entity (the deviceId with - replaced by _) and helper
+# (the schedule and daily-minutes helpers' name, usually the same as entity).
+streamline_templates:
+  screen_time_child:
+    card:
+      type: vertical-stack
+      cards:
+        - type: heading
+          heading: "[[name]]"
+          icon: mdi:monitor-account
+        - type: grid
+          columns: 2
+          square: false
+          cards:
+            - type: tile
+              entity: sensor.screen_time_[[entity]]_used
+              name: Used today
+            - type: tile
+              entity: sensor.screen_time_[[entity]]_remaining
+              name: Remaining
+            - type: tile
+              entity: binary_sensor.screen_time_[[entity]]_locked
+              name: Locked
+            - type: tile
+              entity: input_number.[[helper]]_daily_minutes
+              name: Daily limit
+        - type: tile
+          entity: schedule.[[helper]]
+          name: Allowed hours
+          state_content: [state, next_event]
+
+        - type: conditional
+          conditions:
+            - condition: numeric_state
+              entity: sensor.screen_time_[[entity]]_pending_request
+              above: 0
+          card:
+            type: vertical-stack
+            cards:
+              - type: heading
+                heading: Pending request
+                heading_style: subtitle
+              - type: markdown
+                content: >-
+                  {%- set s = 'sensor.screen_time_[[entity]]_pending_request' -%}
+                  {%- set at = as_datetime(state_attr(s, 'requested'), none) -%}
+                  {%- set until = as_datetime(state_attr(s, 'expires'), none) -%}
+                  **{{ state_attr(s, 'minutes') }} min** requested
+                  {{- (' at ' ~ (at | as_local).strftime('%-I:%M %p')) if at }}
+                  {{- (', expires ' ~ (until | as_local).strftime('%-I:%M %p')) if until }}.
+                  {{ ('Reason: ' ~ state_attr(s, 'reason')) if state_attr(s, 'reason') else 'No reason given.' }}
+              # Approve buttons are offered up to the requested amount.
+              - type: grid
+                columns: 4
+                square: false
+                cards:
+                  - type: conditional
+                    conditions:
+                      - condition: state
+                        entity: sensor.screen_time_[[entity]]_pending_request
+                        state: "60"
+                    card:
+                      type: button
+                      name: Approve 60 min
+                      icon: mdi:check
+                      icon_height: 24px
+                      tap_action:
+                        action: perform-action
+                        perform_action: script.screen_time_approve
+                        data: { device: "[[device]]", minutes: 60 }
+                  - type: conditional
+                    conditions:
+                      - condition: state
+                        entity: sensor.screen_time_[[entity]]_pending_request
+                        state: ["60", "30"]
+                    card:
+                      type: button
+                      name: Approve 30 min
+                      icon: mdi:check
+                      icon_height: 24px
+                      tap_action:
+                        action: perform-action
+                        perform_action: script.screen_time_approve
+                        data: { device: "[[device]]", minutes: 30 }
+                  - type: button
+                    name: Approve 15 min
+                    icon: mdi:check
+                    icon_height: 24px
+                    tap_action:
+                      action: perform-action
+                      perform_action: script.screen_time_approve
+                      data: { device: "[[device]]", minutes: 15 }
+                  - type: button
+                    name: Deny
+                    icon: mdi:close
+                    icon_height: 24px
+                    tap_action:
+                      action: perform-action
+                      perform_action: script.screen_time_deny
+                      data: { device: "[[device]]" }
+
+        - type: heading
+          heading: Quick actions
+          heading_style: subtitle
+        - type: grid
+          columns: 4
+          square: false
+          cards:
+            - type: button
+              name: "+15"
+              icon: mdi:timer-plus-outline
+              icon_height: 24px
+              tap_action:
+                action: perform-action
+                perform_action: script.screen_time_grant
+                data: { device: "[[device]]", minutes: 15 }
+            - type: button
+              name: "+30"
+              icon: mdi:timer-plus-outline
+              icon_height: 24px
+              tap_action:
+                action: perform-action
+                perform_action: script.screen_time_grant
+                data: { device: "[[device]]", minutes: 30 }
+            - type: button
+              name: "+60"
+              icon: mdi:timer-plus-outline
+              icon_height: 24px
+              tap_action:
+                action: perform-action
+                perform_action: script.screen_time_grant
+                data: { device: "[[device]]", minutes: 60 }
+            - type: button
+              name: Lock now
+              icon: mdi:lock
+              icon_height: 24px
+              tap_action:
+                action: perform-action
+                perform_action: script.screen_time_lock
+                data: { device: "[[device]]" }
+                confirmation:
+                  text: End [[name]]'s screen time for today?
+
+        - type: markdown
+          title: Apps today
+          content: |-
+            {% set apps = state_attr('sensor.screen_time_[[entity]]_apps', 'apps') or {} -%}
+            {% for name, minutes in apps.items() -%}
+            - {{ name }}: {{ minutes }} min
+            {% else -%}
+            No app time yet today.
+            {% endfor %}
+        - type: history-graph
+          title: Time used, last 7 days
+          hours_to_show: 168
+          entities:
+            - entity: sensor.screen_time_[[entity]]_used
+              name: Used
+        - type: logbook
+          title: Activity
+          hours_to_show: 72
+          target:
+            entity_id: binary_sensor.screen_time_[[entity]]_locked
+
+title: Screen Time
+views:
+  - title: Family
+    path: family
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        cards:
+          - type: custom:streamline-card
+            template: screen_time_child
+            grid_options: { columns: full }
+            variables:
+              name: Example Child
+              device: child-pc
+              entity: child_pc
+              helper: child_pc
