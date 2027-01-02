@@ -175,14 +175,9 @@ var tests = new (string Name, Action Run)[]
     {
         var at = new DateTimeOffset(monday, TimeSpan.Zero);
         var denied = new RequestState(Result: new(RequestOutcome.Denied, 30, at));
-        Check(denied.Text(at.AddSeconds(-1)) == "Denied.", "Result after the view appeared");
-        Check(denied.Text(at.AddSeconds(1)) == "", "Stale result hidden from a newer view");
-        Check(new RequestState(Result: new(RequestOutcome.Approved, 30, at)).Text(DateTimeOffset.MinValue) ==
-            "Approved 30 minutes.", "Approved amount");
-        Check((denied with { Pending = 60 }).Text(at.AddSeconds(1)) == "Requested 60 minutes. Waiting for approval.",
-            "Pending always shows");
-        Check((denied with { Available = false }).Text(at.AddSeconds(1)) == "Home Assistant is unavailable.",
-            "Unavailable");
+        Check(denied.ResultSince(at.AddSeconds(-1)) == denied.Result, "Result after the view appeared");
+        Check(denied.ResultSince(at) == denied.Result, "Result at the moment the view appeared");
+        Check(denied.ResultSince(at.AddSeconds(1)) is null, "Stale result hidden from a newer view");
     }),
     ("Lock screen countdown", () =>
     {

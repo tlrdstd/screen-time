@@ -20,21 +20,14 @@ public sealed record RequestEvent(string Type, Guid Id, string Child, int Minute
 public enum RequestOutcome { Approved, Denied, Expired, Unavailable }
 public sealed record RequestResult(RequestOutcome Outcome, int Minutes, DateTimeOffset At);
 
-// The pending request and the latest result, shown by the tray and the lock screen. Each view ignores results
-// from before it appeared, so a new warning or lock screen never shows an old answer.
+// The pending request and the latest result, sent to the tray and the lock screen, which format their own text.
+// Each view ignores results from before it appeared, so a new warning or lock screen never shows an old answer.
 public sealed record RequestState(int? Pending = null, RequestResult? Result = null, bool Available = true)
 {
     public static readonly TimeSpan ResultLifetime = TimeSpan.FromMinutes(2);
 
-    public string Text(DateTimeOffset since) => Pending is { } minutes ? $"Requested {minutes} minutes. Waiting for approval." :
-        Result is { } result && result.At >= since ? result.Outcome switch
-        {
-            RequestOutcome.Approved => $"Approved {result.Minutes} minutes.",
-            RequestOutcome.Denied => "Denied.",
-            RequestOutcome.Expired => "Request expired.",
-            _ => "Home Assistant is unavailable."
-        } :
-        Available ? "" : "Home Assistant is unavailable.";
+    // The result a view should show: only one that arrived after the view appeared.
+    public RequestResult? ResultSince(DateTimeOffset since) => Result is { } result && result.At >= since ? result : null;
 }
 
 public sealed record ScreenStatus(DateTime? NextUnlock, RequestState Request, bool CanRequest, int RequestAcknowledgements)

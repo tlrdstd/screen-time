@@ -152,12 +152,21 @@ internal sealed class RequestArea : TableLayoutPanel
         Controls.AddRange([heading, Reason, choices, status]);
     }
 
+    private string Describe(RequestState request) => request.Pending is { } minutes ?
+        $"Requested {minutes} minutes. Waiting for approval." : request.ResultSince(Since) is { } result ? result.Outcome switch
+        {
+            RequestOutcome.Approved => $"Approved {result.Minutes} minutes.",
+            RequestOutcome.Denied => "Denied.",
+            RequestOutcome.Expired => "Request expired.",
+            _ => "Home Assistant is unavailable."
+        } : request.Available ? "" : "Home Assistant is unavailable.";
+
     internal void Show(RequestState request, bool canRequest, int? sending)
     {
         Reason.Enabled = choices.Enabled = canRequest && sending is null;
         if (request.Pending is not null)
             Reason.Text = "";
-        status.Text = sending is { } minutes ? $"Sending request for {minutes} minutes..." : request.Text(Since);
+        status.Text = sending is { } minutes ? $"Sending request for {minutes} minutes..." : Describe(request);
         status.Visible = status.Text.Length > 0;
     }
 }
