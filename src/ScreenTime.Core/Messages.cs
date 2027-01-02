@@ -83,8 +83,8 @@ public static class Messages
     public static string AppUsage(IReadOnlyDictionary<string, double>? apps) => JsonSerializer.Serialize(new
     {
         apps = new OrderedDictionary<string, int>((apps ?? new Dictionary<string, double>())
-            .Select(a => KeyValuePair.Create(a.Key, (int)(a.Value / 60))).Where(a => a.Value > 0)
-            .OrderByDescending(a => a.Value).ThenBy(a => a.Key, StringComparer.OrdinalIgnoreCase))
+            .Where(a => a.Value >= 60).OrderByDescending(a => a.Value).ThenBy(a => a.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(a => KeyValuePair.Create(a.Key, (int)(a.Value / 60))))
     }, Json);
 
     public static string? CleanReason(string? reason)

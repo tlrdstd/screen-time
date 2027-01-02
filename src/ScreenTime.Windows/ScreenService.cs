@@ -134,7 +134,9 @@ internal sealed class ScreenService : ServiceBase
                 var clock = Clock();
                 var session = Sessions.EligibleConsole(child);
                 var sample = new UsageSample(wall, clock, session);
-                policy.RecordUsage(previous, sample, trayApp.Current?.App);
+                // The tray runs for the whole child session, including while Windows or the lock screen is showing.
+                var tray = trayApp.Keep(session ?? trayApp.Current?.Session, clock, token, launch: session is not null);
+                policy.RecordUsage(previous, sample, tray?.Session == session ? tray?.App : null);
 
                 if (pending is not null && now >= pending.Expires)
                     Resolve("expired", RequestOutcome.Expired);
@@ -194,8 +196,6 @@ internal sealed class ScreenService : ServiceBase
                 var helper = screen.Keep(shouldLock ? session : null, clock, token);
                 if (helper?.TakeRequest() is { } screenRequest)
                     await RequestTime(screenRequest, fromLockScreen: true);
-                // The tray runs for the whole child session, including while Windows or the lock screen is showing.
-                var tray = trayApp.Keep(session ?? trayApp.Current?.Session, clock, token, launch: session is not null);
                 if (tray?.TakeRequest() is { } trayRequest)
                     await RequestTime(trayRequest, fromLockScreen: false);
                 // A lock screen request is moot once the screen unlocks; a tray request stays pending.

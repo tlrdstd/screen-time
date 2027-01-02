@@ -150,11 +150,13 @@ public sealed class Policy(Rules? rules, DayUsage usage)
             return;
         var regular = Rules.Allows(local) ? Math.Min(RegularLeft, seconds) : 0;
         var extra = Math.Min(Usage.Extra, seconds - regular);
+        var counted = regular + extra;
+        if (counted <= 0)
+            return;
         var apps = Usage.Apps ?? ImmutableDictionary<string, double>.Empty;
-        Usage = Usage with { Used = Usage.Used + regular + extra,
+        Usage = Usage with { Used = Usage.Used + counted,
             Regular = Usage.Regular + regular, Extra = Usage.Extra - extra,
-            Apps = app is null || regular + extra <= 0 ? Usage.Apps :
-                apps.SetItem(app, apps.GetValueOrDefault(app) + regular + extra) };
+            Apps = app is null ? Usage.Apps : apps.SetItem(app, apps.GetValueOrDefault(app) + counted) };
     }
 
     public void Lock() => Usage = Usage with { Ended = true, Extra = 0 };
