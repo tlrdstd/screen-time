@@ -3,9 +3,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
 using System.Reflection;
-using System.Security.AccessControl;
 using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text.Json;
 
 namespace ScreenTime;
@@ -13,9 +11,10 @@ namespace ScreenTime;
 internal sealed class Updater(Broker broker) : IDisposable
 {
     private const string LatestRelease = "https://api.github.com/repos/tlrdstd/screen-time/releases/latest";
-    private static readonly string Root =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ScreenTime");
-    private static readonly string Folder = Path.Combine(Root, "updates");
+    private static readonly string Folder = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "updates"));
+    // One-time migration: updaters from 0.3.0 and earlier wait for the started version here. Remove after 0.4.0.
+    private static readonly string LegacyFolder =
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "ScreenTime", "updates");
     internal static readonly string Installed = (Assembly.GetEntryAssembly()?
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0").Split('+')[0];
     private readonly HttpClient http = new() { Timeout = TimeSpan.FromMinutes(5) };
@@ -30,7 +29,7 @@ internal sealed class Updater(Broker broker) : IDisposable
         try
         {
             http.DefaultRequestHeaders.UserAgent.ParseAdd($"screen-time/{Installed}");
-            Secure();
+            Directory.CreateDirectory(Folder);
             var failedPath = Path.Combine(Folder, "failed-version");
             failed = File.Exists(failedPath) ? File.ReadAllText(failedPath).Trim() : null;
             for (var nextCheck = DateTime.UtcNow; ; await Task.Delay(TimeSpan.FromSeconds(1), token))
@@ -82,7 +81,7 @@ internal sealed class Updater(Broker broker) : IDisposable
 
     private async Task Install(AppRelease release, CancellationToken token)
     {
-        Secure();
+        Directory.CreateDirectory(Folder);
         var expected = AppRelease.ParseHash(await http.GetStringAsync(release.HashUrl, token)) ??
             throw new InvalidDataException("The release checksum is invalid.");
         var zip = Path.Combine(Folder, AppRelease.ZipName);
@@ -114,43 +113,16 @@ internal sealed class Updater(Broker broker) : IDisposable
     {
         try
         {
-            Secure();
+            Directory.CreateDirectory(Folder);
             File.WriteAllText(Path.Combine(Folder, "started-version"), Installed);
+            if (Directory.Exists(LegacyFolder))
+                File.WriteAllText(Path.Combine(LegacyFolder, "started-version"), Installed);
         }
         catch (Exception e)
         {
             Program.Log($"Could not record the running Screen Time version: {e.Message}");
         }
     }
-
-    // Standard users can create folders in ProgramData, so replace any folder this service did not create.
-    private static void Secure()
-    {
-        var security = new DirectorySecurity();
-        security.SetAccessRuleProtection(true, false);
-        foreach (var sid in new[] { WellKnownSidType.LocalSystemSid, WellKnownSidType.BuiltinAdministratorsSid })
-            security.AddAccessRule(new(new SecurityIdentifier(sid, null), FileSystemRights.FullControl,
-                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None,
-                AccessControlType.Allow));
-        foreach (var folder in new[] { new DirectoryInfo(Root), new DirectoryInfo(Folder) })
-        {
-            for (var attempt = 0; !Trusted(folder); attempt++)
-            {
-                if (attempt == 2)
-                    throw new UnauthorizedAccessException($"{folder.FullName} is not owned by the system.");
-                if (folder.Exists)
-                    folder.Delete(true);
-                folder.Create(security);
-                folder.Refresh();
-            }
-            folder.SetAccessControl(security);
-        }
-    }
-
-    private static bool Trusted(DirectoryInfo folder) =>
-        folder.Exists && !folder.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
-        folder.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) is SecurityIdentifier owner &&
-        (owner.IsWellKnown(WellKnownSidType.LocalSystemSid) || owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid));
 
     public void Dispose() => http.Dispose();
 }

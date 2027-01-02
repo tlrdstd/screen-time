@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $name = 'ScreenTime'
 $app = Join-Path $env:ProgramFiles "$name\app"
 $backup = "$app.previous"
-$updates = Join-Path $env:ProgramData "$name\updates"
+$updates = Join-Path $env:ProgramFiles "$name\updates"
 $marker = Join-Path $updates 'started-version'
 $replaced = $false
 

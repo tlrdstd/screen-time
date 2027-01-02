@@ -1,4 +1,3 @@
-#Requires -Version 7
 #Requires -RunAsAdministrator
 [CmdletBinding()]
 param(
@@ -23,25 +22,23 @@ if (-not (Test-Path -LiteralPath $configuration -PathType Leaf)) {
     throw 'Expected a JSON configuration file.'
 }
 
-New-Item -ItemType Directory -Path $root | Out-Null
-$acl = Get-Acl -LiteralPath $root
-$acl.SetAccessRuleProtection($true, $false)
-foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
-    $identity = [System.Security.Principal.SecurityIdentifier]::new($sid)
-    $rule = [System.Security.AccessControl.FileSystemAccessRule]::new(
-        $identity, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
-    $acl.SetAccessRule($rule)
+# SYSTEM and Administrators control everything; Users can read and run the app (the child's tray and
+# lock screen run from it) but not open data, which has its own protected access list.
+function New-ProtectedFolder([string]$Path, [string[]]$ReadOnly) {
+    New-Item -ItemType Directory -Path $Path | Out-Null
+    $acl = Get-Acl -LiteralPath $Path
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($sid in @('S-1-5-18', 'S-1-5-32-544') + $ReadOnly) {
+        $rights = if ($ReadOnly -contains $sid) { 'ReadAndExecute' } else { 'FullControl' }
+        $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
+            [System.Security.Principal.SecurityIdentifier]::new($sid), $rights,
+            'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    }
+    Set-Acl -LiteralPath $Path -AclObject $acl
 }
-Set-Acl -LiteralPath $root -AclObject $acl
-New-Item -ItemType Directory -Path $app, $data | Out-Null
-# The child's tray runs from app: let users traverse the root (this folder only) and read app.
-$users = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-545')
-foreach ($grant in @(@($root, 'None'), @($app, 'ContainerInherit,ObjectInherit'))) {
-    $acl = Get-Acl -LiteralPath $grant[0]
-    $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
-        $users, 'ReadAndExecute', $grant[1], 'None', 'Allow'))
-    Set-Acl -LiteralPath $grant[0] -AclObject $acl
-}
+New-ProtectedFolder $root @('S-1-5-32-545')
+New-ProtectedFolder $data @()
+New-Item -ItemType Directory -Path $app | Out-Null
 Get-ChildItem -LiteralPath $source -Force | ForEach-Object {
     Copy-Item -LiteralPath $_.FullName -Destination $app -Recurse
 }

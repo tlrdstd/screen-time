@@ -25,7 +25,7 @@ internal sealed class ScreenService : ServiceBase
 
     protected override void OnStart(string[] args)
     {
-        AllowUsersToRunApp();
+        MigrateFolderAccess();
         var config = Configuration.Load(Path.Combine(DataDirectory, "config.json"));
         var child = (SecurityIdentifier)new NTAccount(config.Account).Translate(typeof(SecurityIdentifier));
         stopping = new();
@@ -46,34 +46,34 @@ internal sealed class ScreenService : ServiceBase
         });
     }
 
-    // The tray runs as the child, who needs to read and run the app but nothing else under ScreenTime.
-    // The updater installs a fresh app folder, so this is reapplied at every start.
-    private static void AllowUsersToRunApp()
+    // One-time migration for installs from 0.3.0 and earlier, which granted Users access to app only.
+    // Remove after 0.4.0. Protect data first so widening the root never exposes it.
+    private static void MigrateFolderAccess()
     {
         try
         {
-            var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
-            var app = new DirectoryInfo(AppContext.BaseDirectory);
-            foreach (var (folder, inherit) in new[] { (app.Parent!, InheritanceFlags.None),
-                (app, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit) })
+            var data = new DirectoryInfo(DataDirectory);
+            var dataSecurity = data.GetAccessControl();
+            if (!dataSecurity.AreAccessRulesProtected)
             {
-                var security = folder.GetAccessControl();
-                var rule = new FileSystemAccessRule(users, FileSystemRights.ReadAndExecute, inherit,
-                    PropagationFlags.None, AccessControlType.Allow);
-                var present = security.GetAccessRules(true, false, typeof(SecurityIdentifier))
-                    .OfType<FileSystemAccessRule>().Any(r => r.IdentityReference == users &&
-                        r.AccessControlType == AccessControlType.Allow && r.InheritanceFlags == inherit &&
-                        r.PropagationFlags == PropagationFlags.None &&
-                        (r.FileSystemRights & FileSystemRights.ReadAndExecute) == FileSystemRights.ReadAndExecute);
-                if (present)
-                    continue;
-                security.AddAccessRule(rule);
-                folder.SetAccessControl(security);
+                dataSecurity.SetAccessRuleProtection(true, true);
+                data.SetAccessControl(dataSecurity);
             }
+            var root = data.Parent!;
+            var security = root.GetAccessControl();
+            var users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+            var inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+            if (security.GetAccessRules(true, false, typeof(SecurityIdentifier)).OfType<FileSystemAccessRule>()
+                .Any(r => r.IdentityReference == users && r.InheritanceFlags == inherit))
+                return;
+            security.RemoveAccessRuleAll(new(users, FileSystemRights.ReadAndExecute, AccessControlType.Allow));
+            security.AddAccessRule(new(users, FileSystemRights.ReadAndExecute, inherit, PropagationFlags.None,
+                AccessControlType.Allow));
+            root.SetAccessControl(security);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            Program.Log($"Could not let the child's account run the tray: {e.Message}");
+            Program.Log($"Could not update the install folder permissions: {e.Message}");
         }
     }
 

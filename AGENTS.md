@@ -42,3 +42,16 @@ Before committing, check every new or changed file for this information.
   stacking workarounds.
 - Keep on-screen text minimal. Keep documentation concise and current: describe
   the design as built and only the reasoning that still matters.
+
+## Owner decisions
+
+- Users get read and execute on the whole install folder; only `data` is
+  protected. Updates download under the install folder.
+- One PowerShell: scripts target the built-in Windows PowerShell 5.1.
+- Home Assistant scripts are the only control path; no MQTT buttons or numbers
+  for approve, deny, lock or grant.
+- The lock screen runs as the child, like the tray. Closing it in Task Manager
+  is acceptable; the service relaunches it.
+- Lock-screen requests are cancelled when the screen unlocks.
+- No audio muting.
+- Keep the administrator-token check and the service-launched tray.

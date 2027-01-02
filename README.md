@@ -133,19 +133,12 @@ shared and needs no changes.
    Use a unique `deviceId` matching the Home Assistant topics. Do not commit the
    file with the password. Restrict access to the copy and remove it from the
    staging folder after installation.
-3. In an elevated terminal, install PowerShell 7 and the Desktop Runtime
-   matching the published build:
+3. In an elevated Windows PowerShell window in the staging folder, install the
+   Desktop Runtime matching the published build and register the service:
 
    ```powershell
-   winget install --exact --id Microsoft.PowerShell
    winget install --exact --id Microsoft.DotNet.DesktopRuntime.10 --architecture x64
-   ```
-
-   Open a new elevated terminal in the staging folder and register the service
-   with PowerShell 7:
-
-   ```powershell
-   pwsh -NoProfile -File .\install.ps1 -PublishDirectory .\win-x64 -ConfigurationFile .\screen-time.local.json
+   powershell -NoProfile -File .\install.ps1 -PublishDirectory .\win-x64 -ConfigurationFile .\screen-time.local.json
    ```
 
    Use `--architecture arm64` for an Arm build. If script execution is blocked,
@@ -153,8 +146,8 @@ shared and needs no changes.
 4. The installer registers `ScreenTime` as an automatic LocalSystem service.
    `%ProgramFiles%\ScreenTime\app` holds replaceable binaries and `data` holds
    the protected configuration and cached state. Standard users can read and
-   run `app` (the child's tray runs from it) but cannot open `data`; the
-   service reapplies this at every start. To replace a test build
+   run the app (the child's tray runs from it) but cannot open `data`. To
+   replace a test build
    manually, stop the service, replace the contents of `app` with the new
    publish output, and start the service. Installed builds can then update
    themselves from GitHub releases. Keep `data` in place. To update settings, stop the
@@ -219,8 +212,8 @@ release.
 
 Each computer checks the latest release at startup and every hour. A newer
 release appears on the computer's **Screen Time app** update entity; select
-**Install**. Windows checks for the latest release again, downloads it to the
-protected `%ProgramData%\ScreenTime\updates` folder, verifies the SHA-256, keeps the current app as `app.previous`, installs
+**Install**. Windows checks for the latest release again, downloads it to
+`%ProgramFiles%\ScreenTime\updates`, verifies the SHA-256, keeps the current app as `app.previous`, installs
 the new app, and restarts the service; `data` is kept. If the new version is
 not running and reporting its version within 60 seconds, the updater restores
 `app.previous` and does not offer that version again. Older versions are never
