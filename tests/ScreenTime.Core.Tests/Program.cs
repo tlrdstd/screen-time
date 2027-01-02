@@ -126,6 +126,19 @@ var tests = new (string Name, Action Run)[]
         Check(!policy.ShouldLock(after) && policy.Usage.ManualLock is null, "Lock expires at the reachable opening");
         Check(policy.ShouldLock(after.AddMinutes(30)), "The local end remains exclusive");
     }),
+    ("Releases are newer only with complete verified downloads", () =>
+    {
+        var release = AppRelease.Parse("""
+            {"tag_name":"v1.2.10","html_url":"https://example.com/r","assets":[
+             {"name":"screen-time-win-x64.zip","browser_download_url":"https://example.com/z"},
+             {"name":"screen-time-win-x64.zip.sha256","browser_download_url":"https://example.com/h"}]}
+            """);
+        Check(release is { Version: "1.2.10", ZipUrl: "https://example.com/z", HashUrl: "https://example.com/h" }, "Complete release");
+        Check(AppRelease.IsNewer("1.2.10", "1.2.9") && !AppRelease.IsNewer("1.2.9", "1.2.10"), "Numeric, no downgrade");
+        Check(!AppRelease.IsNewer("v1.3.0-beta", "1.2.10"), "Reject non-release tags");
+        Check(AppRelease.Parse("""{"tag_name":"v1.3.0","html_url":"https://example.com","assets":[]}""") is null, "Require files");
+        Check(AppRelease.ParseHash($"{new string('A', 64)}  x.zip") == new string('a', 64) && AppRelease.ParseHash("bad") is null, "Checksum");
+    }),
     ("Decisions must match an unexpired outstanding request", () =>
     {
         var now = new DateTimeOffset(monday, TimeSpan.Zero);

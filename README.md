@@ -35,19 +35,19 @@ framework-dependent; it does not bundle a runtime.
 ## Set up Home Assistant
 
 1. Set up the [Mosquitto broker app](https://github.com/home-assistant/addons/tree/master/mosquitto)
-   and the [MQTT integration](http://home.lan/config/integrations). Use a
+   and the [MQTT integration](http://homeassistant.local:8123/config/integrations). Use a
    dedicated broker credential for each computer. Prefer TLS with a certificate
    trusted by the Windows computer and a host name matching that certificate.
    Do not expose the broker to the internet or allow untrusted clients to
    publish rules, grants, locks, or decisions. If using broker access lists,
-   allow Windows to read its `screen-time/<deviceId>/{rules,lock,grant,decision,approve,deny}`
-   topics and write its `{state,availability,request}` topics and its eight
+   allow Windows to read its `screen-time/<deviceId>/{rules,lock,grant,decision,approve,deny,install}`
+   topics and write its `{state,availability,request,update}` topics and its nine
    discovery configuration topics under `homeassistant/`. Home Assistant must
    have the complementary access.
-2. In [Helpers](http://home.lan/config/helpers), create a **Schedule** with allowed
+2. In [Helpers](http://homeassistant.local:8123/config/helpers), create a **Schedule** with allowed
    weekly blocks and a **Number** helper for daily minutes (minimum `0`, maximum
    `1440`, step `1`). Set the computer and Home Assistant to the same time zone.
-3. In [Automations](http://home.lan/config/automation/dashboard), create an
+3. In [Automations](http://homeassistant.local:8123/config/automation/dashboard), create an
    automation using [sync-rules.yaml](home-assistant/sync-rules.yaml). Replace
    the helper entity identifiers and topic's `child-pc` with your own. This
    automation uses `schedule.get_schedule` and sends the entire week, not just
@@ -65,7 +65,7 @@ framework-dependent; it does not bundle a runtime.
    notification opens that view; expand the notification to see **Approve**
    and **Deny**. Home Assistant clears the tagged notification when the request
    is resolved or expires. Update the Windows app before using this blueprint.
-5. After Windows connects, find the eight discovered entities on its MQTT device
+5. After Windows connects, find the nine discovered entities on its MQTT device
    page. Paste [dashboard.yaml](home-assistant/dashboard.yaml) into a manual card
    and substitute the actual entity identifiers. Leave the usage sensor and
    lock-state sensor included in the Home Assistant recorder. The grant number
@@ -103,9 +103,10 @@ framework-dependent; it does not bundle a runtime.
    use your usual organization-approved way to run the trusted script.
 4. The installer registers `ScreenTime` as an automatic LocalSystem service.
    `%ProgramFiles%\ScreenTime\app` holds replaceable binaries and `data` holds
-   the protected configuration and cached state. To replace a test build,
-   stop the service, replace the contents of `app` with the new publish output,
-   and start the service. Keep `data` in place. To update settings, stop the
+   the protected configuration and cached state. To replace a test build
+   manually, stop the service, replace the contents of `app` with the new
+   publish output, and start the service. Installed builds can then update
+   themselves from GitHub releases. Keep `data` in place. To update settings, stop the
    service before editing `data\config.json`.
 
 ### Manual acceptance
@@ -127,7 +128,7 @@ visible to Windows.
    mute state return promptly (target: about one second after Windows receives
    the decision).
 4. Confirm that **Lock now** locks immediately, a direct grant clears it, and
-   usage and lock transitions appear in [History](http://home.lan/history).
+   usage and lock transitions appear in [History](http://homeassistant.local:8123/history).
    Check that Windows lock, sleep, and a switched-away child do not accrue time.
 5. Disconnect the broker after rules have synchronized. Check that requests are
    unavailable but limits still apply. Sleep or restart across the next
@@ -148,9 +149,21 @@ there. Inspect the Windows Application event log for source `ScreenTime`.
 Re-enable with `Set-Service ScreenTime -StartupType Automatic` followed by
 `Start-Service ScreenTime`.
 
-## Deployment gate
+## Releases and automatic updates
 
-Use the first version on the test virtual machine only. Before installing on
-real child accounts, add and validate an automatic update mechanism for this
-application. Windows updates to the .NET Desktop Runtime do not update the
-screen time service or helper.
+To release, push a `vMAJOR.MINOR.PATCH` tag from `main` (for example
+`git tag v1.0.0 && git push origin v1.0.0`). The Release workflow runs the
+tests and attaches `screen-time-win-x64.zip` and its SHA-256 file to a GitHub
+release.
+
+Each computer checks the latest release at startup and every six hours. A newer
+release appears on the computer's **Screen Time app** update entity; select
+**Install**. Windows downloads it to the protected `%ProgramData%\ScreenTime\updates`
+folder, verifies the SHA-256, keeps the current app as `app.previous`, installs
+the new app, and restarts the service; `data` is kept. If the new version is
+not running and reporting its version within 60 seconds, the updater restores
+`app.previous` and does not offer that version again. Older versions are never
+installed. To install automatically, add an automation that runs
+`update.install` on the update entity when its state changes to `on`.
+Validate an update and a rollback on the test virtual machine before using
+this on real child accounts.

@@ -79,6 +79,9 @@ internal sealed class ScreenService : ServiceBase
         policy.Advance(DateTime.Now);
         broker.SetState(policy.Usage.Used, policy.Remaining, false, null);
         var mqtt = broker.Run(mqttStop.Token);
+        using var updater = new Updater(broker);
+        var updates = updater.Run(mqttStop.Token);
+        var reportedStart = false;
         Helper? helper = null;
         TimeRequest? pending = null;
         var requestStatus = "";
@@ -173,6 +176,9 @@ internal sealed class ScreenService : ServiceBase
                                 break;
                             case "decision" or "approve" or "deny":
                                 break;
+                            case "install" when message.Payload == "install":
+                                updater.RequestInstall();
+                                break;
                             default:
                                 Program.Log($"Ignored invalid screen time {message.Topic} message.");
                                 break;
@@ -255,6 +261,11 @@ internal sealed class ScreenService : ServiceBase
                     lastSave = awake;
                     lastLock = policy.Usage.ManualLock;
                 }
+                if (!reportedStart)
+                {
+                    Updater.ReportStarted();
+                    reportedStart = true;
+                }
             } while (await timer.WaitForNextTickAsync(token));
         }
         finally
@@ -264,7 +275,11 @@ internal sealed class ScreenService : ServiceBase
             mqttStop.Cancel();
             try { await mqtt; }
             catch (OperationCanceledException) when (mqttStop.IsCancellationRequested) { }
-            finally { await broker.Stop(); }
+            finally
+            {
+                await updates;
+                await broker.Stop();
+            }
         }
     }
 

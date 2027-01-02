@@ -16,6 +16,7 @@ internal sealed class Broker : IDisposable
     private readonly ConcurrentQueue<(string Topic, string Payload)> inbound = new();
     private volatile bool ready;
     private Snapshot? latest;
+    private string? update;
 
     private sealed record Snapshot(int Used, int Remaining, bool Locked, TimeRequest? Pending);
 
@@ -58,6 +59,8 @@ internal sealed class Broker : IDisposable
     internal void SetState(double used, double remaining, bool locked, TimeRequest? pending) =>
         Volatile.Write(ref latest, new((int)(used / 60), (int)Math.Ceiling(remaining / 60), locked, pending));
 
+    internal void SetUpdate(string value) => Volatile.Write(ref update, value);
+
     internal async Task<bool> Request(TimeRequest request, CancellationToken token)
     {
         if (!Available)
@@ -79,6 +82,7 @@ internal sealed class Broker : IDisposable
     internal async Task Run(CancellationToken token)
     {
         Snapshot? sent = null;
+        string? sentUpdate = null;
         while (!token.IsCancellationRequested)
         {
             try
@@ -99,18 +103,26 @@ internal sealed class Broker : IDisposable
                         .WithTopicFilter($"{root}/grant")
                         .WithTopicFilter($"{root}/approve")
                         .WithTopicFilter($"{root}/deny")
+                        .WithTopicFilter($"{root}/install")
                         .WithTopicFilter($"{root}/decision", MqttQualityOfServiceLevel.AtLeastOnce);
                     var resultSubscriptions = await client.SubscribeAsync(subscriptions.Build(), timeout.Token);
                     if (resultSubscriptions.Items.Any(item => (int)item.ResultCode >= 128))
                         throw new IOException("Broker rejected a screen time subscription.");
                     await Discover(timeout.Token);
                     sent = null;
+                    sentUpdate = null;
                 }
                 var state = Volatile.Read(ref latest);
                 if (state is not null && state != sent)
                 {
                     await Publish($"{root}/state", JsonSerializer.Serialize(state, Messages.Json), true, timeout.Token);
                     sent = state;
+                }
+                var updateState = Volatile.Read(ref update);
+                if (updateState is not null && updateState != sentUpdate)
+                {
+                    await Publish($"{root}/update", updateState, true, timeout.Token);
+                    sentUpdate = updateState;
                 }
                 if (!ready)
                 {
@@ -172,6 +184,11 @@ internal sealed class Broker : IDisposable
                 ["default_entity_id"] = $"button.screen_time_{config.DeviceId.Replace('-', '_').ToLowerInvariant()}_{key}_request",
                 ["command_topic"] = $"{root}/{key}", ["payload_press"] = "PRESS", ["retain"] = false
             }, token);
+        await Entity("update", "update", "Screen Time app", new()
+        {
+            ["state_topic"] = $"{root}/update", ["command_topic"] = $"{root}/install",
+            ["payload_install"] = "install", ["retain"] = false
+        }, token);
     }
 
     private Task Entity(string component, string key, string name, Dictionary<string, object> data,
