@@ -57,3 +57,7 @@ Before committing, check every new or changed file for this information.
 - No per-child message on the "time's up" screen.
 - No audio muting.
 - Keep the administrator-token check and the service-launched tray.
+- No "Sending…" text: a request shows "Waiting for approval" with the next status.
+- The **Screen locked** sensor reports the lock the service enforces on the
+  child's active session, not a signal from the lock screen.
+- Helper pipe messages have no length cap (no anti-tamper safeguards).

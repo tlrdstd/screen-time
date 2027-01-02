@@ -76,7 +76,6 @@ internal sealed class ScreenService : ServiceBase
         TimeRequest? pending = null;
         var pendingWhileLocked = false;
         RequestResult? result = null;
-        var requestAcknowledgements = 0;
         UsageSample previous = default;
 
         // Clears the pending request, tells Home Assistant how it ended, and records what the child sees.
@@ -92,7 +91,6 @@ internal sealed class ScreenService : ServiceBase
         // Requests come from the lock screen or the tray; only one can be pending.
         async Task RequestTime(HelperMessage asked, bool locked)
         {
-            requestAcknowledgements++;
             if (pending is not null || policy.Rules is null)
                 return;
             var request = TimeRequest.Create(config.Child, asked.Minutes, DateTimeOffset.UtcNow, asked.Reason);
@@ -199,7 +197,7 @@ internal sealed class ScreenService : ServiceBase
                     if (helper.TakeRequest() is { } asked)
                         await RequestTime(asked, true);
                     helper.SetStatus(new ScreenStatus(policy.NextUnlock(wall), requestState,
-                        pending is null && broker.Available, requestAcknowledgements));
+                        pending is null && broker.Available));
                 }
                 // The tray runs for the whole child session, including while Windows or the lock screen is showing.
                 if (trayApp.Keep(session ?? trayApp.Current?.Session, clock, token, launch: session is not null) is { } tray)
@@ -211,14 +209,14 @@ internal sealed class ScreenService : ServiceBase
                         policy.DailyUnlimited ? null : (int)Math.Ceiling(policy.Remaining / 60),
                         left is { } seconds ? (int)Math.Ceiling(seconds / 60) : null,
                         shouldLock ? null : policy.Rules?.AllowedUntil(wall), shouldLock, requestState,
-                        pending is null && broker.Available && policy.Rules is not null, requestAcknowledgements));
+                        pending is null && broker.Available && policy.Rules is not null));
                 }
                 // A lock screen request is moot once the screen unlocks; a tray request stays pending.
                 if (!shouldLock && pending is not null && pendingWhileLocked)
                     Resolve("cancelled");
                 previous = shouldLock || screen.Current is not null ? sample with { Session = null } : sample;
-                broker.SetState(policy.Usage.Used, policy.Remaining,
-                    screen.Current is { Ready: true } shown && session == shown.Session, pending);
+                // Locked means the service is enforcing a lock on the child's active session.
+                broker.SetState(policy.Usage.Used, policy.Remaining, shouldLock && session is not null, pending);
                 if (clock - lastSave >= 5)
                 {
                     Save();

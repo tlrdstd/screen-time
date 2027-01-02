@@ -161,12 +161,12 @@ internal sealed class RequestArea : TableLayoutPanel
             _ => "Home Assistant is unavailable."
         } : request.Available ? "" : "Home Assistant is unavailable.";
 
-    internal void Show(RequestState request, bool canRequest, int? sending)
+    internal void Show(RequestState request, bool canRequest)
     {
-        Reason.Enabled = choices.Enabled = canRequest && sending is null;
+        Reason.Enabled = choices.Enabled = canRequest;
         if (request.Pending is not null)
             Reason.Text = "";
-        status.Text = sending is { } minutes ? $"Sending request for {minutes} minutes..." : Describe(request);
+        status.Text = Describe(request);
         status.Visible = status.Text.Length > 0;
     }
 }

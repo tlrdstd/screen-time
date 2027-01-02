@@ -19,10 +19,8 @@ internal sealed class Helper : IDisposable
     private readonly string kind;
     private object? status;
     private HelperMessage? request;
-    private volatile bool ready;
 
     internal uint Session { get; }
-    internal bool Ready => ready;
     internal uint? ExitCode => Sessions.GetExitCodeProcess(process, out var code) && code != StillActive ? code : null;
     internal bool Failed => !Releasing && exchange.IsCompleted;
     internal bool Releasing { get; private set; }
@@ -65,7 +63,7 @@ internal sealed class Helper : IDisposable
             using var reader = new StreamReader(pipe, leaveOpen: true);
             using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
             using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(125));
-            var read = ReadLine(reader, token);
+            var read = reader.ReadLineAsync(token).AsTask();
             object? sent = null;
             do
             {
@@ -74,11 +72,9 @@ internal sealed class Helper : IDisposable
                     if (await read is not { } line)
                         return;
                     var message = JsonSerializer.Deserialize<HelperMessage>(line, Messages.Json);
-                    if (message?.Ready == true)
-                        ready = true;
                     if (message is not null && Messages.IsRequestMinutes(message.Minutes))
                         Interlocked.CompareExchange(ref request, message, null);
-                    read = ReadLine(reader, token);
+                    read = reader.ReadLineAsync(token).AsTask();
                 }
                 var value = Volatile.Read(ref status);
                 if (value is not null && !value.Equals(sent))
@@ -93,22 +89,6 @@ internal sealed class Helper : IDisposable
             if (!token.IsCancellationRequested)
                 Program.Log($"{kind} communication ended: {e.Message}");
         }
-    }
-
-    // The child can reach the tray pipe, so never buffer an unbounded line in this SYSTEM service.
-    private static async Task<string?> ReadLine(StreamReader reader, CancellationToken token)
-    {
-        var line = new System.Text.StringBuilder();
-        var next = new char[1];
-        while (await reader.ReadAsync(next, token) == 1)
-        {
-            if (next[0] == '\n')
-                return line.ToString().TrimEnd('\r');
-            if (line.Length == 4096)
-                throw new IOException("A helper message was too long.");
-            line.Append(next[0]);
-        }
-        return line.Length == 0 ? null : line.ToString();
     }
 
     internal void Release()
