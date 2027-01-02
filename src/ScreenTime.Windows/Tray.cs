@@ -106,7 +106,13 @@ internal static class Tray
                     sending = null;
                 status = next;
                 if (TrayStatus.Warning(previousLeft, next) is not null)
-                    warning.ShowWarning(next);
+                {
+                    try { warning.ShowWarning(next); }
+                    catch (Exception e) when (e is not OutOfMemoryException)
+                    {
+                        Program.Log($"Could not show the low-time warning: {e}");
+                    }
+                }
                 previousLeft = next.LeftMinutes;
                 Refresh();
             }
@@ -497,17 +503,19 @@ internal static class Tray
         }
 
         // Don't take focus from whatever the child is doing. WinForms activates TopMost forms when showing them,
-        // so stay topmost through the window style instead, and activate only when the reason box is clicked.
+        // so the popup is made topmost with SetWindowPos instead, and clicks activate it only on the reason box.
         protected override bool ShowWithoutActivation => true;
 
-        protected override CreateParams CreateParams
+        protected override void WndProc(ref Message m)
         {
-            get
+            const int WM_MOUSEACTIVATE = 0x21, MA_ACTIVATE = 1, MA_NOACTIVATE = 3;
+            if (m.Msg == WM_MOUSEACTIVATE)
             {
-                var parameters = base.CreateParams;
-                parameters.ExStyle |= 0x08000008; // WS_EX_NOACTIVATE | WS_EX_TOPMOST
-                return parameters;
+                var box = Request.Reason.RectangleToScreen(Request.Reason.ClientRectangle);
+                m.Result = box.Contains(Cursor.Position) ? MA_ACTIVATE : MA_NOACTIVATE;
+                return;
             }
+            base.WndProc(ref m);
         }
 
         protected override Color ColorFor(Control control, Theme theme) =>
@@ -522,7 +530,11 @@ internal static class Tray
             PlaceNearTray();
             Show();
             PlaceNearTray();
+            // HWND_TOPMOST, without moving, resizing or activating; SWP_SHOWWINDOW makes sure it is visible.
+            SetWindowPos(Handle, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040);
             hide.Start();
+            Program.Log($"Showed the {minutes}-minute warning (visible: {IsWindowVisible(Handle)}, at {Bounds}).",
+                System.Diagnostics.EventLogEntryType.Information);
         }
 
         internal void Show(TrayStatus status, int? sending)
@@ -533,6 +545,11 @@ internal static class Tray
             if (Visible)
                 PlaceNearTray();
         }
+
+        [DllImport("user32", SetLastError = true)]
+        private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+        [DllImport("user32")]
+        private static extern bool IsWindowVisible(IntPtr window);
 
         protected override void OnVisibleChanged(EventArgs e)
         {
