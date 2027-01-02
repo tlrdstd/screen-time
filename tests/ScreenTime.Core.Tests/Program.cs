@@ -143,7 +143,7 @@ var tests = new (string Name, Action Run)[]
     {
         var now = new DateTimeOffset(monday, TimeSpan.Zero);
         var pending = TimeRequest.Create("Child", 30, now);
-        var wire = JsonSerializer.Serialize(new Decision(pending.Id, true), Messages.Json);
+        var wire = JsonSerializer.Serialize(new Decision(pending.Id, true, 30), Messages.Json);
         Check(pending.Requested == now && pending.Expires == now.AddHours(1), "Request timestamps span 60 minutes");
         Check(Messages.ReadDecision(wire, pending, now) is { Approved: true }, "Matched approval");
         Check(Messages.ReadDecision(wire, pending, now.AddMinutes(59)) is { Approved: true }, "Late approval");
@@ -151,6 +151,26 @@ var tests = new (string Name, Action Run)[]
         Check(Messages.ReadDecision(wire, pending, pending.Expires) is null, "Expired approval");
         Check(Messages.ReadDecision(wire, pending with { Id = Guid.NewGuid() }, now) is null, "Wrong request");
         Check(Messages.ReadDecision(wire.Replace("true", "\"true\""), pending, now) is null, "Non-boolean");
+    }),
+    ("Approvals may grant a different amount and reasons are optional", () =>
+    {
+        var now = new DateTimeOffset(monday, TimeSpan.Zero);
+        var pending = TimeRequest.Create("Child", 60, now, "  Zoom\ncall  ");
+        var id = pending.Id;
+        Check(pending.Reason == "Zoom call" && TimeRequest.Create("Child", 60, now, " ").Reason is null, "Reason trimmed");
+        Check(TimeRequest.Create("Child", 60, now, new string('x', 150)).Reason!.Length == 100, "Reason capped");
+        Check(JsonSerializer.Serialize(pending, Messages.Json).Contains("\"reason\":\"Zoom call\""), "Reason published");
+        Check(Messages.ReadDecision($$"""{"id":"{{id}}","approved":true}""", pending, now) is { Minutes: 60 },
+            "Legacy approval grants the request");
+        Check(Messages.ReadDecision($$"""{"id":"{{id}}","approved":true,"minutes":30}""", pending, now) is { Minutes: 30 },
+            "Partial approval");
+        Check(Messages.ReadDecision($$"""{"id":"{{id}}","approved":true,"minutes":0}""", pending, now) is null &&
+            Messages.ReadDecision($$"""{"id":"{{id}}","approved":true,"minutes":"30"}""", pending, now) is null &&
+            Messages.ReadDecision($$"""{"id":"{{id}}","approved":true,"minutes":121}""", pending, now) is null,
+            "Invalid minutes");
+        Check(Messages.ReadDecision($$"""{"id":"{{id}}","approved":false}""", pending, now) is { Approved: false }, "Deny");
+        var approved = RequestEvent.For("approved", pending, now, 30);
+        Check(approved is { Minutes: 30, RequestedMinutes: 60, Reason: "Zoom call" }, "Approval event");
     })
 };
 

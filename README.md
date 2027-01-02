@@ -17,8 +17,9 @@ first reachable local time.
 Extra time is an active-use allowance: it clears a manual lock, can be used
 outside the schedule, and expires at midnight. **Lock now** clears any unused
 extra time and lasts until the next configured schedule block starts or a new
-grant arrives. The daily limit still applies at the next opening. Phone requests
+grant arrives. The daily limit still applies at the next opening. Requests
 expire after 60 minutes and cannot be sent while Home Assistant is unreachable.
+A parent can approve the requested amount or a different amount, or deny it.
 
 ## Build
 
@@ -41,7 +42,7 @@ framework-dependent; it does not bundle a runtime.
    Do not expose the broker to the internet or allow untrusted clients to
    publish rules, grants, locks, or decisions. If using broker access lists,
    allow Windows to read its `screen-time/<deviceId>/{rules,lock,grant,decision,approve,deny,install}`
-   topics and write its `{state,availability,request,update}` topics and its nine
+   topics and write its `{state,availability,request,event,update}` topics and its nine
    discovery configuration topics under `homeassistant/`. Home Assistant must
    have the complementary access.
 2. In [Helpers](http://homeassistant.local:8123/config/helpers), create a **Schedule** with allowed
@@ -54,24 +55,64 @@ framework-dependent; it does not bundle a runtime.
    today's on/off state. Run its actions to publish immediately, or wait for its
    next refresh. Keep the rules message retained; do not retain commands,
    requests, or decisions.
-4. Put [approve-time.yaml](home-assistant/approve-time.yaml) in
-   `config/blueprints/automation/screen-time/` on the Home Assistant host. Create
-   one automation from it per computer. Set the request and decision topics
-   `screen-time/<deviceId>/request` and `screen-time/<deviceId>/decision` and
-   select the parent's phone by entering its Home Assistant Companion
-   notification action, such as `notify.mobile_app_parent_phone`. Set the dashboard
-   path to the child's view, for example `/screen-time/child-pc`, and select
-   the discovered **Pending request** sensor. Tapping the
-   notification opens that view; expand the notification to see **Approve**
-   and **Deny**. Home Assistant clears the tagged notification when the request
-   is resolved or expires. Update the Windows app before using this blueprint.
-5. After Windows connects, find the nine discovered entities on its MQTT device
-   page. Paste [dashboard.yaml](home-assistant/dashboard.yaml) into a manual card
-   and substitute the actual entity identifiers. Leave the usage sensor and
-   lock-state sensor included in the Home Assistant recorder. The grant number
-   adds the entered minutes each time it is set; it is not a total.
-   The dashboard shows **Approve request** and **Deny request** only while
-   a request is pending.
+4. Install the shared [package](home-assistant/packages/screen_time.yaml).
+   In `/config/configuration.yaml`, add (once):
+
+   ```yaml
+   homeassistant:
+     packages: !include_dir_named packages
+   ```
+
+   Copy the package to `/config/packages/screen_time.yaml`. In its
+   `screen_time_notify_parents` script, replace `notify.mobile_app_parent_phone`
+   with one action per parent phone. If the dashboard below uses a different
+   path than `/screen-time/family`, change `dashboard` in the request
+   notification automation. Check the configuration under
+   [Developer tools](http://homeassistant.local:8123/developer-tools/yaml) and
+   restart Home Assistant. To upgrade, replace the file, keep those edits, and
+   restart. If you used the earlier `approve-time.yaml` blueprint, delete its
+   automations and the blueprint so parents don't get two notifications.
+5. After Windows connects, its nine discovered entities appear on its MQTT device
+   page as `*.screen_time_<device>_*`, where `<device>` is the deviceId with `-`
+   replaced by `_` (entities discovered by older versions keep their original
+   IDs; rename them in Home Assistant to match). Create a dashboard with the URL
+   `screen-time`, open its raw configuration editor, and paste
+   [dashboard.yaml](home-assistant/dashboard.yaml). Keep the usage sensor,
+   lock-state sensor and pending-request sensor in the Home Assistant recorder.
+
+### Approvals and history
+
+A request notifies every phone in `screen_time_notify_parents` with **Approve
+<requested> min**, **Approve 30 min** (for 60-minute requests), and **Deny**;
+expand the notification to see them. Tapping it opens the dashboard. The
+dashboard shows the pending request's minutes, time, and optional reason with
+approve and deny buttons, plus **+15**, **+30**, **+60**, and **Lock now**.
+Whichever parent acts first wins; the notification then clears on every phone.
+
+The package scripts `script.screen_time_approve` (optional `minutes`),
+`script.screen_time_deny`, `script.screen_time_grant` and
+`script.screen_time_lock` take the computer's `device` and record in the
+logbook who acted, for example "Example Parent approved 30 min for Example Child
+(requested 60 min at 6:40 PM, 'Zoom call')". Requests, and requests that
+expired or were closed by extra time, a lock or the schedule, are recorded from
+the computer's `screen-time/<deviceId>/event` messages. The dashboard's
+**Activity** card shows these entries.
+
+The recorder keeps history and logbook entries for 10 days by default. For
+longer history, add for example:
+
+```yaml
+recorder:
+  purge_keep_days: 90
+```
+
+### Adding another child
+
+For each additional computer: give it a unique `deviceId` and its own broker
+credential; create its **Schedule** and daily-minutes **Number** helpers and a
+copy of the rules automation with its helpers and topic; and copy the dashboard
+section, replacing the child's name, deviceId and entity IDs. The package is
+shared and needs no changes.
 
 ## Install on the Windows test virtual machine
 
@@ -127,6 +168,9 @@ visible to Windows.
    locked. Approve a new request and confirm the normal desktop and prior audio
    mute state return promptly (target: about one second after Windows receives
    the decision).
+   Request 60 minutes, approve 30 from the phone or dashboard, and confirm
+   30 minutes are granted, the notification clears on every phone, and the
+   **Activity** logbook names the parent who approved.
 4. Confirm that **Lock now** locks immediately, a direct grant clears it, and
    usage and lock transitions appear in [History](http://homeassistant.local:8123/history).
    Check that Windows lock, sleep, and a switched-away child do not accrue time.

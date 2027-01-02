@@ -18,7 +18,8 @@ internal sealed class Broker : IDisposable
     private Snapshot? latest;
     private string? update;
 
-    private sealed record Snapshot(int Used, int Remaining, bool Locked, TimeRequest? Pending);
+    private readonly ConcurrentQueue<RequestEvent> events = new();
+    private sealed record Snapshot(string Child, int Used, int Remaining, bool Locked, TimeRequest? Pending);
 
     internal Broker(Configuration config)
     {
@@ -57,7 +58,15 @@ internal sealed class Broker : IDisposable
     internal bool TryRead(out (string Topic, string Payload) message) => inbound.TryDequeue(out message);
 
     internal void SetState(double used, double remaining, bool locked, TimeRequest? pending) =>
-        Volatile.Write(ref latest, new((int)(used / 60), (int)Math.Ceiling(remaining / 60), locked, pending));
+        Volatile.Write(ref latest, new(config.Child, (int)(used / 60), (int)Math.Ceiling(remaining / 60), locked, pending));
+
+    // Events wait in memory while Home Assistant is unreachable; the oldest are dropped past 100.
+    internal void Event(RequestEvent value)
+    {
+        events.Enqueue(value);
+        while (events.Count > 100)
+            events.TryDequeue(out _);
+    }
 
     internal void SetUpdate(string value) => Volatile.Write(ref update, value);
 
@@ -124,6 +133,11 @@ internal sealed class Broker : IDisposable
                     await Publish($"{root}/update", updateState, true, timeout.Token);
                     sentUpdate = updateState;
                 }
+                while (events.TryPeek(out var next))
+                {
+                    await Publish($"{root}/event", JsonSerializer.Serialize(next, Messages.Json), false, timeout.Token);
+                    events.TryDequeue(out _);
+                }
                 if (!ready)
                 {
                     await Publish($"{root}/availability", "online", true, timeout.Token);
@@ -169,19 +183,18 @@ internal sealed class Broker : IDisposable
         await Entity("button", "lock", "Lock now",
             new() { ["command_topic"] = $"{root}/lock", ["payload_press"] = "LOCK" }, token);
         await Entity("number", "grant", "Grant extra time",
-            new() { ["command_topic"] = $"{root}/grant", ["min"] = 0, ["max"] = 120, ["step"] = 1,
+            new() { ["command_topic"] = $"{root}/grant", ["min"] = 0, ["max"] = Messages.MaxGrantMinutes, ["step"] = 1,
                 ["mode"] = "box", ["optimistic"] = true, ["unit_of_measurement"] = "min", ["retain"] = false }, token);
         await Entity("sensor", "pending_request", "Pending request", new()
         {
-            ["default_entity_id"] = $"sensor.screen_time_{config.DeviceId.Replace('-', '_').ToLowerInvariant()}_pending_request",
             ["value_template"] = "{{ (value_json.pending.minutes ~ ' minutes') if value_json.pending else 'None' }}",
             ["json_attributes_topic"] = $"{root}/state",
-            ["json_attributes_template"] = "{{ (value_json.pending or {}) | to_json }}"
+            ["json_attributes_template"] = "{{ dict(value_json.pending or {}, child=value_json.child) | to_json }}"
         }, token);
         foreach (var (key, name) in new[] { ("approve", "Approve request"), ("deny", "Deny request") })
             await Entity("button", key, name, new()
             {
-                ["default_entity_id"] = $"button.screen_time_{config.DeviceId.Replace('-', '_').ToLowerInvariant()}_{key}_request",
+                ["default_entity_id"] = $"button.screen_time_{Slug}_{key}_request",
                 ["command_topic"] = $"{root}/{key}", ["payload_press"] = "PRESS", ["retain"] = false
             }, token);
         await Entity("update", "update", "Screen Time app", new()
@@ -195,6 +208,7 @@ internal sealed class Broker : IDisposable
         CancellationToken token)
     {
         data["name"] = name;
+        data.TryAdd("default_entity_id", $"{component}.screen_time_{Slug}_{key}");
         data["unique_id"] = $"{config.DeviceId}_{key}";
         data["availability_topic"] = $"{root}/availability";
         data["device"] = new { identifiers = new[] { $"screen-time-{config.DeviceId}" },
@@ -204,6 +218,8 @@ internal sealed class Broker : IDisposable
         return Publish($"homeassistant/{component}/screen_time_{config.DeviceId}/{key}/config",
             JsonSerializer.Serialize(data, Messages.Json), true, token);
     }
+
+    private string Slug => config.DeviceId.Replace('-', '_').ToLowerInvariant();
 
     private async Task Publish(string topic, string payload, bool retain, CancellationToken token)
     {
