@@ -131,6 +131,16 @@ views:
               confirmation:
                 text: End Example Child's screen time for today?
 
+          - type: markdown
+            title: Apps today
+            grid_options: { columns: 12 }
+            content: |-
+              {% set apps = state_attr('sensor.screen_time_child_pc_apps', 'apps') or {} -%}
+              {% for name, minutes in apps.items() -%}
+              - {{ name }}: {{ minutes }} min
+              {% else -%}
+              No app time yet today.
+              {% endfor %}
           - type: history-graph
             title: Time used, last 7 days
             hours_to_show: 168

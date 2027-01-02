@@ -16,7 +16,7 @@ internal sealed class Broker : IDisposable
     private readonly ConcurrentQueue<(string Topic, string Payload)> inbound = new();
     private volatile bool ready;
     private Snapshot? latest;
-    private string? update;
+    private readonly ConcurrentDictionary<string, string> retained = new();
 
     private readonly ConcurrentQueue<RequestEvent> events = new();
     private sealed record Snapshot(string Child, int Used, int Remaining, bool Locked, TimeRequest? Pending);
@@ -63,7 +63,8 @@ internal sealed class Broker : IDisposable
     // Events wait in memory while Home Assistant is unreachable.
     internal void Event(RequestEvent value) => events.Enqueue(value);
 
-    internal void SetUpdate(string value) => Volatile.Write(ref update, value);
+    internal void SetUpdate(string value) => retained["update"] = value;
+    internal void SetApps(string value) => retained["apps"] = value;
 
     internal async Task<bool> Request(TimeRequest request, CancellationToken token)
     {
@@ -86,7 +87,7 @@ internal sealed class Broker : IDisposable
     internal async Task Run(CancellationToken token)
     {
         Snapshot? sent = null;
-        string? sentUpdate = null;
+        var sentRetained = new Dictionary<string, string>();
         while (!token.IsCancellationRequested)
         {
             try
@@ -112,7 +113,7 @@ internal sealed class Broker : IDisposable
                         throw new IOException("Broker rejected a screen time subscription.");
                     await Discover(timeout.Token);
                     sent = null;
-                    sentUpdate = null;
+                    sentRetained.Clear();
                 }
                 var state = Volatile.Read(ref latest);
                 if (state is not null && state != sent)
@@ -120,11 +121,12 @@ internal sealed class Broker : IDisposable
                     await Publish($"{root}/state", JsonSerializer.Serialize(state, Messages.Json), true, timeout.Token);
                     sent = state;
                 }
-                var updateState = Volatile.Read(ref update);
-                if (updateState is not null && updateState != sentUpdate)
+                foreach (var (topic, value) in retained)
                 {
-                    await Publish($"{root}/update", updateState, true, timeout.Token);
-                    sentUpdate = updateState;
+                    if (sentRetained.GetValueOrDefault(topic) == value)
+                        continue;
+                    await Publish($"{root}/{topic}", value, true, timeout.Token);
+                    sentRetained[topic] = value;
                 }
                 while (events.TryPeek(out var next))
                 {
@@ -181,6 +183,12 @@ internal sealed class Broker : IDisposable
             ["json_attributes_topic"] = $"{root}/state",
             ["json_attributes_template"] = "{{ dict(value_json.pending or {}, child=value_json.child) | to_json }}"
         }, token);
+        await Entity("sensor", "apps", "Apps today", new()
+        {
+            ["state_topic"] = $"{root}/apps", ["json_attributes_topic"] = $"{root}/apps",
+            ["value_template"] = "{{ (value_json.apps | list | first) if value_json.apps else 'none' }}",
+            ["icon"] = "mdi:apps"
+        }, token);
         await Entity("update", "update", "Screen Time app", new()
         {
             ["state_topic"] = $"{root}/update", ["command_topic"] = $"{root}/install",
@@ -198,7 +206,7 @@ internal sealed class Broker : IDisposable
         data["device"] = new { identifiers = new[] { $"screen-time-{config.DeviceId}" },
             name = $"{config.Child} screen time" };
         if (component is "sensor" or "binary_sensor")
-            data["state_topic"] = $"{root}/state";
+            data.TryAdd("state_topic", $"{root}/state");
         return Publish($"homeassistant/{component}/screen_time_{config.DeviceId}/{key}/config",
             JsonSerializer.Serialize(data, Messages.Json), true, token);
     }

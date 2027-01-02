@@ -37,7 +37,8 @@ public sealed record ScreenStatus(DateTime? NextUnlock, RequestState Request, bo
         next - now is var left && left < TimeSpan.FromDays(1) ? $"Unlocks in {(int)left.TotalHours}:{left:mm\\:ss}" :
         $"Unlocks {next.ToString("dddd h:mm tt", System.Globalization.CultureInfo.CurrentCulture)}";
 }
-public sealed record HelperMessage(int Minutes, string? Reason = null);
+// A request from the tray or lock screen, or with App set, the tray's foreground executable ("" for none).
+public sealed record HelperMessage(int Minutes, string? Reason = null, string? App = null);
 
 // Sent to the child's tray; minutes are rounded up so "1 min" means under a minute is left.
 public sealed record TrayStatus(string Child, int UsedMinutes, int? DailyLeftMinutes, int? LeftMinutes,
@@ -77,6 +78,14 @@ public static class Messages
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     public static bool IsRequestMinutes(int minutes) => minutes is 15 or 30 or 60;
     public const int MaxGrantMinutes = 120;
+
+    // Whole minutes per app, largest first, for Home Assistant; apps under a minute are left out.
+    public static string AppUsage(IReadOnlyDictionary<string, double>? apps) => JsonSerializer.Serialize(new
+    {
+        apps = new OrderedDictionary<string, int>((apps ?? new Dictionary<string, double>())
+            .Select(a => KeyValuePair.Create(a.Key, (int)(a.Value / 60))).Where(a => a.Value > 0)
+            .OrderByDescending(a => a.Value).ThenBy(a => a.Key, StringComparer.OrdinalIgnoreCase))
+    }, Json);
 
     public static string? CleanReason(string? reason)
     {

@@ -113,6 +113,40 @@ var tests = new (string Name, Action Run)[]
             "Ineligible or locked console");
         Check(new UsageSample(monday.AddSeconds(0.25), 100.25, 2).Since(sample) == 0, "User switch");
     }),
+    ("Per-app time is exactly the counted time", () =>
+    {
+        var policy = Start();
+        var sample = new UsageSample(monday, 100, 1);
+        policy.RecordUsage(sample, new(monday.AddSeconds(0.25), 100.25, 1), "msedge");
+        policy.RecordUsage(sample, new(monday.AddSeconds(0.25), 100.25, null), "msedge");
+        policy.Count(monday, 10, null);
+        policy.Count(monday, 120, "game");
+        Check(policy.Usage.Apps is { Count: 2 } apps && apps["msedge"] == 0.25 && apps["game"] == 49.75 &&
+            policy.Usage.Used == 60, "Only counted seconds, capped by the limit, with unknown apps unattributed");
+        policy.Count(monday.AddHours(2), 30, "game");
+        Check(policy.Usage.Apps!["game"] == 49.75, "Nothing outside allowed hours without extra time");
+        policy.Grant(1);
+        policy.Count(monday.AddHours(2), 30, "game");
+        Check(policy.Usage.Apps!["game"] == 79.75, "Extra time counts");
+        policy.Advance(tuesday);
+        Check(policy.Usage.Apps is null, "Resets at midnight");
+    }),
+    ("Saved state without app usage still restores", () =>
+    {
+        var (_, old) = SavedUsage.Restore("""{"rulesPayload":null,"usage":{"date":"2026-12-28","used":30,"regular":30}}""");
+        Check(old.Usage is { Used: 30, Apps: null }, "Old state");
+        var policy = Start();
+        policy.Count(monday, 30, "msedge");
+        var (_, round) = SavedUsage.Restore(JsonSerializer.Serialize(new SavedUsage(payload, policy.Usage), Messages.Json));
+        Check(round.Usage.Apps?["msedge"] == 30, "Apps survive a restart");
+    }),
+    ("App summary lists whole minutes, largest first", () =>
+    {
+        var apps = System.Collections.Immutable.ImmutableDictionary<string, double>.Empty
+            .Add("msedge", 61).Add("Minecraft", 185).Add("notepad", 59);
+        Check(Messages.AppUsage(apps) == """{"apps":{"Minecraft":3,"msedge":1}}""", Messages.AppUsage(apps));
+        Check(Messages.AppUsage(null) == """{"apps":{}}""", "No apps");
+    }),
     ("Releases are newer only with complete verified downloads", () =>
     {
         var release = AppRelease.Parse("""
