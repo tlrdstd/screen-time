@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Net.Http;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text.Json;
 
 namespace ScreenTime;
@@ -115,7 +116,8 @@ internal sealed class Updater(Broker broker) : IDisposable
         {
             Directory.CreateDirectory(Folder);
             File.WriteAllText(Path.Combine(Folder, "started-version"), Installed);
-            if (Directory.Exists(LegacyFolder))
+            // Standard users can create ProgramData folders; 0.3.0 created this one as SYSTEM.
+            if (new[] { LegacyFolder, Path.GetDirectoryName(LegacyFolder)! }.All(SystemOwned))
                 File.WriteAllText(Path.Combine(LegacyFolder, "started-version"), Installed);
         }
         catch (Exception e)
@@ -123,6 +125,11 @@ internal sealed class Updater(Broker broker) : IDisposable
             Program.Log($"Could not record the running Screen Time version: {e.Message}");
         }
     }
+
+    private static bool SystemOwned(string path) =>
+        new DirectoryInfo(path) is { Exists: true } folder && !folder.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+        folder.GetAccessControl().GetOwner(typeof(SecurityIdentifier)) is SecurityIdentifier owner &&
+        (owner.IsWellKnown(WellKnownSidType.LocalSystemSid) || owner.IsWellKnown(WellKnownSidType.BuiltinAdministratorsSid));
 
     public void Dispose() => http.Dispose();
 }
