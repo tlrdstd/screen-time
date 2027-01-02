@@ -35,8 +35,6 @@ internal static class Program
         using var identity = WindowsIdentity.GetCurrent();
         if (!identity.IsSystem)
             return 1;
-        if (args.Length != 0)
-            return 1;
         ServiceBase.Run(new ScreenService());
         return 0;
     }

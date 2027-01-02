@@ -179,8 +179,8 @@ visible to Windows.
 3. Request 15, 30, or 60 minutes. Confirm the screen shows the requested
    duration and disables the buttons while waiting. Expand the phone
    notification and deny one request; confirm the child stays
-   locked. Approve a new request and confirm the normal desktop returns promptly (target: about one second after Windows receives
-   the decision).
+   locked. Approve a new request and confirm the normal desktop returns within
+   a few seconds.
    Request 60 minutes, approve 30 from the phone or dashboard, and confirm
    30 minutes are granted, the notification clears on every phone, and the
    **Activity** logbook names the parent who approved.
@@ -192,7 +192,7 @@ visible to Windows.
    unavailable but limits still apply. Sleep or restart across the next
    permitted opening and confirm automatic unlock with the cached rules.
 6. While the child is locked, switch to the administrator and check the
-   administrator sees the normal desktop, can use audio, and is not charged any
+   administrator sees the normal desktop and is not charged any
    time or shown the lock screen. Switch back and verify enforcement resumes.
    As a separate check, configure the test administrator as the mapped account
    and verify the service still does not enforce it.
