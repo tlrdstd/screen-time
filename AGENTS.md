@@ -30,6 +30,8 @@ Before committing, check every new or changed file for this information.
   error handling or workarounds.
 - Tamper resistance is out of scope: treat the child as a normal user and add
   no anti-tamper safeguards.
+- Locking a few seconds late is fine; don't optimize around or past that
+  delay (owner decision).
 - Remove one-time upgrade steps (such as the service reapplying install-folder
   permissions for older installs) in the next cleanup pull request after every
   computer has updated past them.
