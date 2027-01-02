@@ -7,28 +7,23 @@ public sealed record Window(TimeSpan From, TimeSpan To);
 
 public sealed record Rules(int DailyMinutes, Dictionary<DayOfWeek, Window[]> Week)
 {
+    private sealed record Payload(int? DailyMinutes, Dictionary<string, Range?[]?>? Week);
+    private sealed record Range(string? From, string? To);
+
     public static Rules? Parse(string payload)
     {
-        using var doc = JsonDocument.Parse(payload);
-        var root = doc.RootElement;
-        if (root.ValueKind != JsonValueKind.Object ||
-            !root.TryGetProperty("dailyMinutes", out var limit) ||
-            limit.ValueKind != JsonValueKind.Number ||
-            !limit.TryGetInt32(out var minutes) || minutes is < 0 or > 1440 ||
-            !root.TryGetProperty("week", out var week) || week.ValueKind != JsonValueKind.Object)
+        if (JsonSerializer.Deserialize<Payload>(payload, Messages.Json) is not
+            { DailyMinutes: >= 0 and <= 1440 and var minutes, Week: { } week })
             return null;
-
         var result = new Dictionary<DayOfWeek, Window[]>();
         foreach (var day in Enum.GetValues<DayOfWeek>())
         {
-            if (!week.TryGetProperty(day.ToString().ToLowerInvariant(), out var ranges) ||
-                ranges.ValueKind != JsonValueKind.Array)
+            if (!week.TryGetValue(day.ToString().ToLowerInvariant(), out var ranges) || ranges is null)
                 return null;
             var windows = new List<Window>();
-            foreach (var range in ranges.EnumerateArray())
+            foreach (var range in ranges)
             {
-                if (!ReadTime(range, "from", out var from) || !ReadTime(range, "to", out var to) ||
-                    from < TimeSpan.Zero || to > TimeSpan.FromDays(1) || from >= to)
+                if (ReadTime(range?.From) is not { } from || ReadTime(range?.To) is not { } to || from >= to)
                     return null;
                 windows.Add(new(from, to));
             }
@@ -37,21 +32,11 @@ public sealed record Rules(int DailyMinutes, Dictionary<DayOfWeek, Window[]> Wee
         return new(minutes, result);
     }
 
-    private static bool ReadTime(JsonElement range, string name, out TimeSpan time)
-    {
-        time = default;
-        if (range.ValueKind != JsonValueKind.Object ||
-            !range.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String)
-            return false;
-        var text = value.GetString();
-        if (text is "24:00:00" or "23:59:59.999999")
-        {
-            time = TimeSpan.FromDays(1);
-            return true;
-        }
-        return TimeSpan.TryParseExact(text, [@"hh\:mm\:ss", @"hh\:mm\:ss\.FFFFFFF"],
-            CultureInfo.InvariantCulture, out time);
-    }
+    // Home Assistant marks the end of the day as 24:00:00 or 23:59:59.999999.
+    private static TimeSpan? ReadTime(string? text) =>
+        text is "24:00:00" or "23:59:59.999999" ? TimeSpan.FromDays(1) :
+        TimeSpan.TryParseExact(text, [@"hh\:mm\:ss", @"hh\:mm\:ss\.FFFFFFF"], CultureInfo.InvariantCulture, out var time) ?
+            time : null;
 
     public bool Allows(DateTime local) => Week[local.DayOfWeek]
         .Any(w => local.TimeOfDay >= w.From && local.TimeOfDay < w.To);
@@ -71,33 +56,19 @@ public sealed record Rules(int DailyMinutes, Dictionary<DayOfWeek, Window[]> Wee
         return null;
     }
 
-    public DateTime? NextOpening(DateTime after, TimeZoneInfo timeZone)
+    public DateTime? NextOpening(DateTime after)
     {
         for (var offset = 0; offset <= 7; offset++)
         {
             var date = after.Date.AddDays(offset);
             foreach (var window in Week[date.DayOfWeek])
             {
-                var start = date + window.From;
-                if (IsSkipped(start, timeZone))
-                {
-                    var end = (date + window.To).AddTicks(-1);
-                    if (IsSkipped(end, timeZone))
-                        continue;
-                    // Clock gaps end on a whole minute, so step to the first reachable minute.
-                    start = new DateTime(start.Ticks - start.Ticks % TimeSpan.TicksPerMinute);
-                    while (IsSkipped(start, timeZone))
-                        start = start.AddMinutes(1);
-                }
-                if (start > after)
-                    return start;
+                if (date + window.From > after)
+                    return date + window.From;
             }
         }
         return null;
     }
-
-    private static bool IsSkipped(DateTime wall, TimeZoneInfo timeZone) =>
-        timeZone.IsInvalidTime(DateTime.SpecifyKind(wall, DateTimeKind.Unspecified));
 }
 
 // Ended means Lock now ended the day's regular time; only later grants unlock until midnight.
@@ -108,10 +79,7 @@ public sealed record SavedUsage(string? RulesPayload, DayUsage Usage)
 {
     public static (Rules? Rules, SavedUsage State) Restore(string payload)
     {
-        var saved = JsonSerializer.Deserialize<SavedUsage>(payload, Messages.Json);
-        if (saved?.Usage is not { Used: >= 0, Regular: >= 0, Extra: >= 0 and <= 86400 } ||
-            saved.Usage.Regular > saved.Usage.Used)
-            throw new JsonException("Invalid stored usage.");
+        var saved = JsonSerializer.Deserialize<SavedUsage>(payload, Messages.Json)!;
         var rules = saved.RulesPayload is null ? null : Rules.Parse(saved.RulesPayload) ??
             throw new JsonException("Invalid stored rules.");
         return (rules, saved);
@@ -132,9 +100,8 @@ public readonly record struct UsageSample(DateTime Wall, double Clock, uint? Ses
     }
 }
 
-public sealed class Policy(Rules? rules, DayUsage usage, TimeZoneInfo? timeZone = null)
+public sealed class Policy(Rules? rules, DayUsage usage)
 {
-    private readonly TimeZoneInfo scheduleZone = timeZone ?? TimeZoneInfo.Local;
     public Rules? Rules { get; set; } = rules;
     public DayUsage Usage { get; private set; } = usage;
 
@@ -197,6 +164,6 @@ public sealed class Policy(Rules? rules, DayUsage usage, TimeZoneInfo? timeZone 
         if (Rules is not { DailyMinutes: > 0 } rules)
             return null;
         var earliest = RegularLeft <= 0 ? local.Date.AddDays(1) : local;
-        return rules.Allows(earliest) ? earliest : rules.NextOpening(earliest, scheduleZone);
+        return rules.Allows(earliest) ? earliest : rules.NextOpening(earliest);
     }
 }

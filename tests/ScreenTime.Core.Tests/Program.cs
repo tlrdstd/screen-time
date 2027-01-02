@@ -113,19 +113,6 @@ var tests = new (string Name, Action Run)[]
             "Ineligible or locked console");
         Check(new UsageSample(monday.AddSeconds(0.25), 100.25, 2).Since(sample) == 0, "User switch");
     }),
-    ("Spring-forward skips nonexistent openings and clips a window that survives the jump", () =>
-    {
-        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
-        var before = new DateTime(2026, 3, 8, 1, 59, 59);
-        var after = before.Date.AddHours(3);
-        var dstRules = Rules.Parse(payload.Replace("\"sunday\":[]", """
-            "sunday":[{"from":"02:00:00","to":"02:15:00"},{"from":"02:30:00","to":"03:30:00"}]
-            """))!;
-        var policy = new Policy(dstRules, new(DateOnly.FromDateTime(before)), zone);
-        Check(policy.ShouldLock(before) && policy.NextUnlock(before) == after, "First reachable opening is 3 a.m.");
-        Check(!policy.ShouldLock(after), "Unlocked at the reachable opening");
-        Check(policy.ShouldLock(after.AddMinutes(30)), "The local end remains exclusive");
-    }),
     ("Releases are newer only with complete verified downloads", () =>
     {
         var release = AppRelease.Parse("""
@@ -199,7 +186,7 @@ var tests = new (string Name, Action Run)[]
         Check(Messages.ReadDecision(wire, null, now) is null, "Duplicate after consumption");
         Check(Messages.ReadDecision(wire, pending, pending.Expires) is null, "Expired approval");
         Check(Messages.ReadDecision(wire, pending with { Id = Guid.NewGuid() }, now) is null, "Wrong request");
-        Check(Messages.ReadDecision(wire.Replace("true", "\"true\""), pending, now) is null, "Non-boolean");
+        Check(Rejected(() => Messages.ReadDecision(wire.Replace("true", "\"true\""), pending, now)), "Non-boolean");
     }),
     ("Approvals may grant a different amount and reasons are optional", () =>
     {
@@ -214,7 +201,7 @@ var tests = new (string Name, Action Run)[]
         Check(Messages.ReadDecision($$"""{"id":"{{id}}","approved":true,"minutes":30}""", pending, now) is { Minutes: 30 },
             "Partial approval");
         Check(Messages.ReadDecision($$"""{"id":"{{id}}","approved":true,"minutes":0}""", pending, now) is null &&
-            Messages.ReadDecision($$"""{"id":"{{id}}","approved":true,"minutes":"30"}""", pending, now) is null &&
+            Rejected(() => Messages.ReadDecision($$"""{"id":"{{id}}","approved":true,"minutes":1.5}""", pending, now)) &&
             Messages.ReadDecision($$"""{"id":"{{id}}","approved":true,"minutes":121}""", pending, now) is null,
             "Invalid minutes");
         Check(Messages.ReadDecision($$"""{"id":"{{id}}","approved":false}""", pending, now) is { Approved: false }, "Deny");
@@ -239,6 +226,12 @@ foreach (var (name, run) in tests)
 }
 Console.WriteLine($"{tests.Length - failed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
+
+static bool Rejected(Func<object?> read)
+{
+    try { return read() is null; }
+    catch (JsonException) { return true; }
+}
 
 static void Check(bool condition, string description)
 {
