@@ -9,29 +9,20 @@ public sealed record Window(TimeSpan From, TimeSpan To);
 // DailyMinutes and Week are keyed by every day of the week; 1440 minutes means unlimited.
 public sealed record Rules(Dictionary<DayOfWeek, int> DailyMinutes, Dictionary<DayOfWeek, Window[]> Week)
 {
-    private sealed record Payload(JsonElement DailyMinutes, Dictionary<string, Range?[]?>? Week);
+    private sealed record Payload(Dictionary<string, int>? DailyMinutes, Dictionary<string, Range?[]?>? Week);
     private sealed record Range(string? From, string? To);
 
     public static Rules? Parse(string payload)
     {
-        if (JsonSerializer.Deserialize<Payload>(payload, Messages.Json) is not { Week: { } week } parsed)
+        if (JsonSerializer.Deserialize<Payload>(payload, Messages.Json) is not { Week: { } week, DailyMinutes: { } limits })
             return null;
-        var limits = parsed.DailyMinutes.ValueKind switch
-        {
-            JsonValueKind.Object => parsed.DailyMinutes.Deserialize<Dictionary<string, int>>(Messages.Json),
-            // One-time upgrade step: rules cached before per-weekday limits hold one number for every day.
-            // Remove in the next cleanup.
-            JsonValueKind.Number when parsed.DailyMinutes.TryGetInt32(out var all) =>
-                week.Keys.ToDictionary(day => day, _ => all),
-            _ => null,
-        };
         var minutes = new Dictionary<DayOfWeek, int>();
         var result = new Dictionary<DayOfWeek, Window[]>();
         foreach (var day in Enum.GetValues<DayOfWeek>())
         {
             var name = day.ToString().ToLowerInvariant();
             if (!week.TryGetValue(name, out var ranges) || ranges is null ||
-                limits is null || !limits.TryGetValue(name, out var limit) || limit is < 0 or > 1440)
+                !limits.TryGetValue(name, out var limit) || limit is < 0 or > 1440)
                 return null;
             minutes.Add(day, limit);
             var windows = new List<Window>();
