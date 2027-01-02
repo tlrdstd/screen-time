@@ -19,7 +19,7 @@ internal sealed class Broker : IDisposable
     private readonly ConcurrentDictionary<string, string> retained = new();
 
     private readonly ConcurrentQueue<RequestEvent> events = new();
-    private sealed record Snapshot(string Child, int Used, int Remaining, bool Locked, TimeRequest? Pending);
+    private sealed record Snapshot(string Child, int Used, int Remaining, bool Unlimited, bool Locked, TimeRequest? Pending);
 
     internal Broker(Configuration config)
     {
@@ -57,8 +57,8 @@ internal sealed class Broker : IDisposable
     internal bool Available => ready && client.IsConnected;
     internal bool TryRead(out (string Topic, string Payload) message) => inbound.TryDequeue(out message);
 
-    internal void SetState(double used, double remaining, bool locked, TimeRequest? pending) =>
-        Volatile.Write(ref latest, new(config.Child, (int)(used / 60), (int)Math.Ceiling(remaining / 60), locked, pending));
+    internal void SetState(double used, double remaining, bool unlimited, bool locked, TimeRequest? pending) =>
+        Volatile.Write(ref latest, new(config.Child, (int)(used / 60), (int)Math.Ceiling(remaining / 60), unlimited, locked, pending));
 
     // Events wait in memory while Home Assistant is unreachable.
     internal void Event(RequestEvent value) => events.Enqueue(value);
@@ -173,7 +173,9 @@ internal sealed class Broker : IDisposable
                 ["state_class"] = "total_increasing", ["icon"] = "mdi:timer-sand" }, token);
         await Entity("sensor", "remaining", "Time remaining",
             new() { ["value_template"] = "{{ value_json.remaining }}", ["unit_of_measurement"] = "min",
-                ["icon"] = "mdi:timer-outline" }, token);
+                ["icon"] = "mdi:timer-outline", ["json_attributes_topic"] = $"{root}/state",
+                ["json_attributes_template"] =
+                    "{{ ({'daily_allowance': 'Unlimited'} if value_json.unlimited else {}) | to_json }}" }, token);
         await Entity("binary_sensor", "locked", "Screen locked",
             new() { ["value_template"] = "{{ 'ON' if value_json.locked else 'OFF' }}", ["icon"] = "mdi:lock" }, token);
         await Entity("sensor", "pending_request", "Pending request", new()

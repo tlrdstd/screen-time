@@ -66,7 +66,7 @@ internal sealed class ScreenService : ServiceBase
         using var broker = new Broker(config);
         using var mqttStop = CancellationTokenSource.CreateLinkedTokenSource(token);
         policy.Advance(DateTime.Now);
-        broker.SetState(policy.Usage.Used, policy.Remaining, false, null);
+        broker.SetState(policy.Usage.Used, policy.Remaining, policy.Rules is not null && policy.DailyUnlimited, false, null);
         var mqtt = broker.Run(mqttStop.Token);
         using var updater = new Updater(broker);
         var updates = updater.Run(mqttStop.Token);
@@ -216,7 +216,8 @@ internal sealed class ScreenService : ServiceBase
                 }
                 previous = shouldLock || screen.Current is not null ? sample with { Session = null } : sample;
                 // Locked means the service is enforcing a lock on the child's active session.
-                broker.SetState(policy.Usage.Used, policy.Remaining, shouldLock && session is not null, pending);
+                broker.SetState(policy.Usage.Used, policy.Remaining, policy.Rules is not null && policy.DailyUnlimited,
+                    shouldLock && session is not null, pending);
                 broker.SetApps(Messages.AppUsage(policy.Usage.Apps));
                 if (clock - lastSave >= 5)
                 {

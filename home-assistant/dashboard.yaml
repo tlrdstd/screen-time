@@ -20,6 +20,7 @@ views:
           - type: tile
             entity: sensor.screen_time_child_pc_remaining
             name: Remaining
+            state_content: daily_allowance
           - type: tile
             entity: binary_sensor.screen_time_child_pc_locked
             name: Locked
