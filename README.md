@@ -86,10 +86,9 @@ instead of `win-x64`.
    restart.
 5. After Windows connects, its entities appear on its MQTT device page as
    `*.screen_time_<device>_*`, where `<device>` is the deviceId with `-`
-   replaced by `_`. Create a dashboard with the URL `screen-time`, open its raw
-   configuration editor, and paste [dashboard.yaml](home-assistant/dashboard.yaml).
-   Keep the usage, **Screen locked** and pending-request sensors in the
-   Recorder.
+   replaced by `_`. Create a dashboard with URL `screen-time` and paste the
+   [template below](#adding-another-child) into its raw configuration editor.
+   Keep usage, **Screen locked** and pending-request sensors in the Recorder.
 
 ### Approvals and history
 
@@ -127,43 +126,40 @@ recorder:
 
 ### Adding another child
 
-For each additional computer: give it a unique `deviceId` and its own broker
-credential; create its **Schedule** and seven weekday **Number** helpers and a
-copy of the rules automation with its helpers and topic; and copy the dashboard
-section, replacing the child's name, deviceId and entity IDs. The package is
-shared and needs no changes.
+Install **Streamline Card** from the
+[Marketplace](http://homeassistant.local:8123/marketplace) and use
+[dashboard-streamline.yaml](home-assistant/dashboard-streamline.yaml). For each
+child, copy its section and set the name, deviceId, entity and helper names.
+Without Streamline Card, use the native [dashboard.yaml](home-assistant/dashboard.yaml)
+and copy and edit its full child section instead.
 
-Alternatively, install **Streamline Card** from the
-[Marketplace](http://homeassistant.local:8123/marketplace) and paste
-[dashboard-streamline.yaml](home-assistant/dashboard-streamline.yaml), where
-each child's section sets only its name, deviceId, entity and helper names.
+Give each additional computer a unique `deviceId`, broker credential,
+**Schedule**, seven weekday **Number** helpers and a copy of the rules
+automation using its helpers and topic. The package is shared and needs no changes.
 
-## Install on the Windows test virtual machine
+## Set up a child's computer
 
-1. Sign in as the test child and run `whoami`. Use that exact Windows account
-   name (not the Microsoft account email) in the setup file. Keep a separate
-   administrator account available for recovery.
-2. Copy the publish output, `install.ps1`, and [examples/config.json](examples/config.json)
-   to the test virtual machine. Make a local copy named `screen-time.local.json`,
-   fill in the fields, and use `\\` to escape the account's backslash in JSON.
-   Use a unique `deviceId` matching the Home Assistant topics. Do not commit the
-   file with the password. Restrict access to the copy and remove it from the
-   staging folder after installation.
-3. In an elevated Windows PowerShell window in the staging folder, install the
-   Desktop Runtime matching the published build and register the service:
+1. Sign in to the child's standard Windows account and run `whoami`. Use that
+   exact account name (not the Microsoft account email). Use a separate
+   administrator account for installation and recovery.
+2. As the administrator, download `screen-time-win-x64.zip` from the
+   [latest release](https://github.com/tlrdstd/screen-time/releases/latest)
+   and extract it to a private folder. Copy the included
+   [examples/config.json](examples/config.json) to `screen-time.local.json`
+   beside `install.ps1` and fill it in. Escape the account's backslash as `\\`
+   and match the `deviceId` to Home Assistant. Never commit the filled-in file.
+3. In that folder, run these commands in Windows PowerShell as administrator:
 
    ```powershell
    winget install --exact --id Microsoft.DotNet.DesktopRuntime.10 --architecture x64
-   powershell -NoProfile -File .\install.ps1 -PublishDirectory .\win-x64 -ConfigurationFile .\screen-time.local.json
+   Unblock-File .\install.ps1
+   powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\install.ps1 -PublishDirectory .\win-x64 -ConfigurationFile .\screen-time.local.json
    ```
 
-   Use `--architecture arm64` for a manual Arm build. If script execution is
-   blocked, use your usual organization-approved way to run the trusted script.
-4. The installer registers `ScreenTime` as an automatic LocalSystem service.
-   `%ProgramFiles%\ScreenTime\app` holds replaceable binaries and `data` holds
-   the protected configuration and cached state. To replace a build manually,
-   stop the service, replace the contents of `app`, and start the service. To
-   update settings, stop the service before editing `data\config.json`.
+   For a manual Arm build, use `--architecture arm64`, point `-PublishDirectory`
+   at its output, and use the repository's `install.ps1`.
+4. Delete the staging copy of `screen-time.local.json`. Sign in as the child and
+   confirm the tray shows time remaining once Home Assistant rules arrive.
 
 ### Manual acceptance
 
@@ -208,6 +204,10 @@ To release, push a `vMAJOR.MINOR.PATCH` tag from `main` (for example
 `git tag v1.0.0 && git push origin v1.0.0`). The Release workflow runs the
 tests and attaches `screen-time-win-x64.zip` and its SHA-256 file to a GitHub
 release. There is no Arm release asset.
+
+The installer registers `ScreenTime` as an automatic LocalSystem service. To
+replace `%ProgramFiles%\ScreenTime\app`, stop the service, replace its contents,
+then restart. Stop the service before editing the protected `data\config.json`.
 
 Each computer checks the latest release at startup and every hour. A newer
 release appears on the computer's **Screen Time app** update entity; select
