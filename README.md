@@ -58,17 +58,9 @@ instead of `win-x64`.
    discovery configuration topics under `homeassistant/`. Home Assistant must
    have the complementary access.
 2. In [Helpers](http://homeassistant.local:8123/config/helpers), create a **Schedule** with allowed
-   weekly blocks and seven **Number** helpers for each weekday's minutes, named
-   for example "Child PC Monday minutes" so their entity IDs are
-   `input_number.child_pc_monday_minutes` through `..._sunday_minutes`
-   (minimum `0`, maximum `1440`, step `1`, display mode input field). Set the
-   computer and Home Assistant to the same time zone.
-3. In [Automations](http://homeassistant.local:8123/config/automation/dashboard), create an
-   automation using [sync-rules.yaml](home-assistant/sync-rules.yaml). Replace
-   the helper entity identifiers and topic's `child-pc` with your own. Run its
-   actions to publish immediately, or wait for its next refresh. Keep the rules
-   message retained; do not retain commands, requests, or decisions.
-4. Install the shared [package](home-assistant/packages/screen_time.yaml).
+   weekly blocks, for example `schedule.child_pc`. Edit allowed hours there.
+   Set the computer and Home Assistant to the same time zone.
+3. Install the shared [package](home-assistant/packages/screen_time.yaml).
    In `/config/configuration.yaml`, add (once):
 
    ```yaml
@@ -80,15 +72,24 @@ instead of `win-x64`.
    `screen_time_notify_parents` script, replace `notify.mobile_app_parent_phone`
    with one action per parent phone. If the dashboard below uses a different
    path than `/screen-time/family`, change `dashboard` in the request
-   notification automation. Check the configuration under
+   notification automation.
+4. Copy the [per-child package template](home-assistant/packages/screen_time_child.example.yaml)
+   to `/config/packages/screen_time_<child>.yaml`. Replace all `child_pc` with the
+   Schedule entity suffix (without `schedule.`), and `child-pc` with the Windows
+   `deviceId`. These are two find-and-replace operations. The package creates
+   seven daily minute fields (0–1440) and publishes retained rules when a helper
+   changes, at startup and every five minutes. Check the configuration under
    [Developer tools](http://homeassistant.local:8123/developer-tools/yaml) and
-   restart Home Assistant. To upgrade, replace the file, keep those edits, and
-   restart.
-5. After Windows connects, its entities appear on its MQTT device page as
-   `*.screen_time_<device>_*`, where `<device>` is the deviceId with `-`
-   replaced by `_`. Create a dashboard with URL `screen-time` and paste the
-   [template below](#adding-another-child) into its raw configuration editor.
-   Keep usage, **Screen locked** and pending-request sensors in the Recorder.
+   restart Home Assistant. The numbers start at 0 and restore their last
+   values after a restart. Don't load the package alongside existing UI
+   Number helpers or a rules automation for the same child.
+5. Create a dashboard with URL `screen-time` and paste the
+   [configuration below](#adding-another-child) into its raw configuration
+   editor. Set all seven values in **Daily limits** before connecting Windows.
+   After Windows connects, its entities appear on its MQTT device page as
+   `*.screen_time_<device>_*`, where `<device>` is the `deviceId` with `-`
+   replaced by `_`. Keep usage, **Screen locked** and pending-request sensors
+   in the Recorder.
 
 ### Approvals and history
 
@@ -126,16 +127,17 @@ recorder:
 
 ### Adding another child
 
+Give the next computer a unique `deviceId` and broker credential. Add one
+**Schedule** helper and one copy of the per-child package as above, then add a
+dashboard section. The shared package needs no changes.
+
 Install **Streamline Card** from the
 [Marketplace](http://homeassistant.local:8123/marketplace) and use
 [dashboard-streamline.yaml](home-assistant/dashboard-streamline.yaml). For each
-child, copy its section and set the name, deviceId, entity and helper names.
+child, copy its section and set the display name, `deviceId`, entity suffix
+(the `deviceId` with `-` replaced by `_`) and Schedule helper suffix.
 Without Streamline Card, use the native [dashboard.yaml](home-assistant/dashboard.yaml)
 and copy and edit its full child section instead.
-
-Give each additional computer a unique `deviceId`, broker credential,
-**Schedule**, seven weekday **Number** helpers and a copy of the rules
-automation using its helpers and topic. The package is shared and needs no changes.
 
 ## Set up a child's computer
 
