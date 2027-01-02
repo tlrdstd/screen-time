@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
-using System.Runtime.InteropServices;
 using System.Drawing;
 using System.Text.Json;
 using System.Windows.Forms;
@@ -48,7 +47,6 @@ internal static class Screen
         using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         pipe.Connect(5000);
-        using var audio = new AudioMute();
         using var reader = new StreamReader(pipe, leaveOpen: true);
         using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
         using var stopping = new CancellationTokenSource();
@@ -121,10 +119,7 @@ internal static class Screen
                     view.Update(status, write is null, sendingMinutes);
 
                 if (!Sessions.IsUnlockedConsole(session))
-                {
-                    audio.Restore();
                     return;
-                }
                 var input = Desktop.InputName();
                 if (string.Equals(input, "Default", StringComparison.OrdinalIgnoreCase))
                 {
@@ -134,20 +129,14 @@ internal static class Screen
                         StringComparison.OrdinalIgnoreCase)) { }
                     input = Desktop.InputName();
                 }
-                if (string.Equals(input, name, StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(input, name, StringComparison.OrdinalIgnoreCase) && !readyReported && write is null)
                 {
-                    audio.Mute();
-                    if (!readyReported && write is null)
-                    {
-                        Send(new(Ready: true));
-                        readyReported = true;
-                    }
+                    Send(new(Ready: true));
+                    readyReported = true;
                 }
-                else
-                    audio.Restore();
             }
             catch (Exception e) when (e is IOException or JsonException or Win32Exception or
-                InvalidOperationException or COMException)
+                InvalidOperationException)
             {
                 Program.Log($"Lock screen could not continue: {e}");
                 failed = true;
