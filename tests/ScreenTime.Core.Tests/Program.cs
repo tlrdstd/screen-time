@@ -146,6 +146,8 @@ var tests = new (string Name, Action Run)[]
             .Add("msedge", 61).Add("Minecraft", 185).Add("notepad", 59);
         Check(Messages.AppUsage(apps) == """{"apps":{"Minecraft":3,"msedge":1}}""", Messages.AppUsage(apps));
         Check(Messages.AppUsage(null) == """{"apps":{}}""", "No apps");
+        var close = System.Collections.Immutable.ImmutableDictionary<string, double>.Empty.Add("a", 60).Add("b", 119);
+        Check(Messages.AppUsage(close) == """{"apps":{"b":1,"a":1}}""", "Ranked by seconds before rounding");
     }),
     ("Releases are newer only with complete verified downloads", () =>
     {
