@@ -192,6 +192,14 @@ internal static class Screen
             unlock.Margin = new Padding(0, 0, 0, 36);
             request.Since = since;
             request.Ask += (minutes, reason) => ask(minutes, reason);
+            // Center every line of the column; the reason box is the widest control and sets its width.
+            heading.Anchor = unlock.Anchor = AnchorStyles.Top;
+            foreach (Control control in request.Controls)
+            {
+                control.Anchor = AnchorStyles.Top;
+                if (control is Label label)
+                    label.TextAlign = ContentAlignment.TopCenter;
+            }
             layout.Controls.AddRange([heading, unlock, request]);
             Controls.Add(layout);
             BackColor = Look.Back;
